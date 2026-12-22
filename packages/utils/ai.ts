@@ -1,14 +1,13 @@
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
+import { REPORT_MODEL, QUICK_MODEL, OPENAI_REPORT_MODEL, OPENAI_SAMPLE_MODEL, openAIChatOptions, anthropicThinkingOptions, requireCompletionText } from './model-policy';
 
 export type ModelProvider = 'anthropic' | 'openai';
 export type ModelId =
-  | 'claude-sonnet-5-5'
-  | 'claude-3-5-sonnet-20241022'
-  | 'claude-3-5-sonnet-20240620'
-  | 'claude-3-opus-20240229'
-  | 'gpt-4o'
-  | 'gpt-4o-mini';
+  | typeof QUICK_MODEL
+  | typeof REPORT_MODEL
+  | typeof OPENAI_REPORT_MODEL
+  | typeof OPENAI_SAMPLE_MODEL;
 
 export interface ModelConfig {
   provider: ModelProvider;
@@ -27,14 +26,14 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
   },
   'call-lab-full': {
     provider: 'anthropic',
-    model: 'claude-sonnet-5-5',
-    maxTokens: 8192,
+    model: REPORT_MODEL,
+    maxTokens: 16000,
     temperature: 0.3,
   },
   'call-lab-pro': {
     provider: 'anthropic',
-    model: 'claude-sonnet-5-5',
-    maxTokens: 4500,
+    model: REPORT_MODEL,
+    maxTokens: 16000,
     temperature: 0.3,
   },
   'discovery-lab-lite': {
@@ -47,8 +46,8 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
   },
   'discovery-lab-pro': {
     provider: 'anthropic',
-    model: 'claude-sonnet-5-5',
-    maxTokens: 3500,
+    model: REPORT_MODEL,
+    maxTokens: 16000,
     // Low temperature: this is a factual briefing, not creative writing.
     // Higher temps increase the model's willingness to fill gaps with invention.
     temperature: 0.1,
@@ -80,26 +79,26 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
   },
   'one-shot': {
     provider: 'anthropic',
-    model: 'claude-sonnet-5-5',
-    maxTokens: 8192,
+    model: REPORT_MODEL,
+    maxTokens: 16000,
     temperature: 0.4,
   },
   'discovery-agent': {
     provider: 'anthropic',
-    model: 'claude-sonnet-5-5',
-    maxTokens: 3500,
+    model: REPORT_MODEL,
+    maxTokens: 16000,
     temperature: 0.4,
   },
   'discovery-agent-summary': {
     provider: 'openai',
-    model: 'gpt-4o-mini',
-    maxTokens: 1024,
+    model: OPENAI_REPORT_MODEL,
+    maxTokens: 4096,
     temperature: 0.3,
   },
   'biz-dev-assessment-v1': {
     provider: 'anthropic',
-    model: 'claude-sonnet-5-5',
-    maxTokens: 8192,
+    model: REPORT_MODEL,
+    maxTokens: 16000,
     temperature: 0.4,
   },
   'contract-sow': {
@@ -125,8 +124,8 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
   // Coaching report generation
   'coaching-report': {
     provider: 'anthropic',
-    model: 'claude-sonnet-5-5',
-    maxTokens: 4096,
+    model: REPORT_MODEL,
+    maxTokens: 16000,
     temperature: 0.4,
   },
   // Assessment diagnosis revelations (run in parallel; degrade to null on error/timeout)
@@ -156,6 +155,8 @@ function assertModelConfig(toolName: string, config: ModelConfig | undefined): a
 
 export interface ModelResponse {
   content: string;
+  /** Actual provider model, including server-side fallbacks when reported. */
+  model?: string;
   usage: {
     input: number;
     output: number;
@@ -257,7 +258,7 @@ async function runAnthropic(
     fallbacks: 'default',
     model: config.model,
     max_tokens: config.maxTokens,
-    thinking: { type: 'between_tools' } as unknown as Anthropic.Beta.MessageCreateParams['thinking'],
+    ...(anthropicThinkingOptions(config.model) as unknown as Pick<Anthropic.Beta.MessageCreateParams, 'thinking' | 'output_config'>),
     system: systemPrompt,
     messages: [
       {
@@ -270,13 +271,12 @@ async function runAnthropic(
   if (message.stop_reason === 'refusal') throw new Error('Model declined this request; report was not saved.');
   if (message.stop_reason === 'max_tokens') throw new Error('Model output reached its limit; report was not saved.');
   // Read by block type: newer models can return thinking blocks ahead of the text.
-  const content = message.content.find((block) => block.type === 'text');
-  if (!content || content.type !== 'text') {
-    throw new Error('Unexpected response type from Anthropic');
-  }
+  const content = message.content.filter(block => block.type === 'text').map(block => block.type === 'text' ? block.text : '').join('\n').trim();
+  if (!content) throw new Error('No content in Anthropic response');
 
   return {
-    content: content.text,
+    content,
+    model: message.model,
     usage: {
       input: message.usage.input_tokens,
       output: message.usage.output_tokens,
@@ -306,9 +306,7 @@ async function runOpenAI(
   const requestOptions = timeoutMs ? { timeout: timeoutMs, maxRetries: 0 } : undefined;
 
   const completion = await openai.chat.completions.create({
-    model: config.model,
-    max_tokens: config.maxTokens,
-    temperature: config.temperature,
+    ...(openAIChatOptions(config.model as typeof OPENAI_REPORT_MODEL | typeof OPENAI_SAMPLE_MODEL, config.maxTokens) as unknown as Pick<OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming, 'model' | 'max_completion_tokens' | 'reasoning_effort'>),
     messages: [
       {
         role: 'system',
@@ -321,14 +319,11 @@ async function runOpenAI(
     ],
   }, requestOptions);
 
-  const choice = completion.choices[0];
-  if (choice.finish_reason === 'length') throw new Error('Model output reached its limit; report was not saved.');
-  if (!choice.message.content) {
-    throw new Error('No content in OpenAI response');
-  }
+  const content = requireCompletionText(completion);
 
   return {
-    content: choice.message.content,
+    content,
+    model: completion.model,
     usage: {
       input: completion.usage?.prompt_tokens || 0,
       output: completion.usage?.completion_tokens || 0,

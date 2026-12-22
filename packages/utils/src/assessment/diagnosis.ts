@@ -128,10 +128,11 @@ export interface AgencyContext {
   // Enrichment: AI Discoverability
   aiDiscoverability: {
     queries: string[];
-    claude: { found: boolean; context: string; recommended: string[] };
-    chatgpt: { found: boolean; context: string; recommended: string[] };
-    perplexity: { found: boolean; context: string; recommended: string[] };
+    claude: { found: boolean; available: boolean; context: string; recommended: string[] };
+    chatgpt: { found: boolean; available: boolean; source?: string; context: string; recommended: string[] };
+    perplexity: { found: boolean; available: boolean; context: string; recommended: string[] };
     foundInCount: number;
+    checkedCount: number;
   };
 
   // Calculated scores (for heatmap reference)
@@ -328,11 +329,8 @@ export function buildAgencyContext(
   }));
 
   // AI discoverability
-  const aiFoundCount = [
-    llm?.claude?.agencyMentioned,
-    llm?.chatgpt?.agencyMentioned,
-    llm?.perplexity?.agencyMentioned,
-  ].filter(Boolean).length;
+  const observedAI = [llm?.claude, llm?.chatgpt, llm?.perplexity].filter(check => check?.available);
+  const aiFoundCount = observedAI.filter(check => check?.agencyMentioned).length;
 
   const extractRecommended = (check: any): string[] => {
     if (!check?.available || !check?.competitorsMentioned) return [];
@@ -340,23 +338,28 @@ export function buildAgencyContext(
   };
 
   const aiDiscoverability = {
-    queries: [], // queries are built internally
+    queries: llm?.summary?.queriesUsed || [],
     claude: {
-      found: !!llm?.claude?.agencyMentioned,
+      found: !!(llm?.claude?.available && llm.claude.agencyMentioned),
+      available: !!llm?.claude?.available,
       context: llm?.claude?.rawResponse?.substring(0, 1500) || '',
       recommended: extractRecommended(llm?.claude),
     },
     chatgpt: {
-      found: !!llm?.chatgpt?.agencyMentioned,
+      found: !!(llm?.chatgpt?.available && llm.chatgpt.agencyMentioned),
+      available: !!llm?.chatgpt?.available,
+      source: llm?.chatgpt?.source,
       context: llm?.chatgpt?.rawResponse?.substring(0, 1500) || '',
       recommended: extractRecommended(llm?.chatgpt),
     },
     perplexity: {
-      found: !!llm?.perplexity?.agencyMentioned,
+      found: !!(llm?.perplexity?.available && llm.perplexity.agencyMentioned),
+      available: !!llm?.perplexity?.available,
       context: llm?.perplexity?.rawResponse?.substring(0, 1500) || '',
       recommended: extractRecommended(llm?.perplexity),
     },
     foundInCount: aiFoundCount,
+    checkedCount: observedAI.length,
   };
 
   const zones = scores.wtfZones || {} as any;
@@ -558,10 +561,10 @@ LINKEDIN DATA:
 ${ctx.founderRecentPosts.length ? '\nFOUNDER RECENT POSTS:\n' + ctx.founderRecentPosts.map((p, i) => `${i + 1}. "${p.content}" (${p.engagement} engagement)`).join('\n') : '\nFOUNDER RECENT POSTS: None available'}
 
 AI DISCOVERABILITY:
-- Claude: ${ctx.aiDiscoverability.claude.found ? 'FOUND' : 'Not found'}${ctx.aiDiscoverability.claude.recommended.length ? ` (competitors recommended: ${ctx.aiDiscoverability.claude.recommended.join(', ')})` : ''}
-- ChatGPT: ${ctx.aiDiscoverability.chatgpt.found ? 'FOUND' : 'Not found'}${ctx.aiDiscoverability.chatgpt.recommended.length ? ` (competitors recommended: ${ctx.aiDiscoverability.chatgpt.recommended.join(', ')})` : ''}
-- Perplexity: ${ctx.aiDiscoverability.perplexity.found ? 'FOUND' : 'Not found'}${ctx.aiDiscoverability.perplexity.recommended.length ? ` (competitors recommended: ${ctx.aiDiscoverability.perplexity.recommended.join(', ')})` : ''}
-- Found In: ${ctx.aiDiscoverability.foundInCount} of 3 LLMs
+- Claude: ${!ctx.aiDiscoverability.claude.available ? 'Not measured' : ctx.aiDiscoverability.claude.found ? 'Mentioned in sample' : 'Not mentioned in sample'}${ctx.aiDiscoverability.claude.recommended.length ? ` (competitors recommended: ${ctx.aiDiscoverability.claude.recommended.join(', ')})` : ''}
+- ChatGPT / OpenAI sample (source: ${ctx.aiDiscoverability.chatgpt.source || 'not recorded'}): ${!ctx.aiDiscoverability.chatgpt.available ? 'Not measured' : ctx.aiDiscoverability.chatgpt.found ? 'Mentioned in sample' : 'Not mentioned in sample'}${ctx.aiDiscoverability.chatgpt.recommended.length ? ` (competitors recommended: ${ctx.aiDiscoverability.chatgpt.recommended.join(', ')})` : ''}
+- Perplexity: ${!ctx.aiDiscoverability.perplexity.available ? 'Not measured' : ctx.aiDiscoverability.perplexity.found ? 'Mentioned in sample' : 'Not mentioned in sample'}${ctx.aiDiscoverability.perplexity.recommended.length ? ` (competitors recommended: ${ctx.aiDiscoverability.perplexity.recommended.join(', ')})` : ''}
+- Found In: ${ctx.aiDiscoverability.foundInCount} of ${ctx.aiDiscoverability.checkedCount} usable provider samples
 
 ICP PROBLEMS (from market research):
 ${ctx.icpProblems.length ? ctx.icpProblems.map(p => `- ${p}`).join('\n') : 'No data available'}
@@ -668,7 +671,7 @@ YOUR TASK:
 Diagnose where this founder is invisible to buyers who are actively looking.
 
 WHAT YOU'RE REVEALING:
-64% of B2B buyers use AI in their research process. If you're not in the AI's recommendations, you're not in the consideration set—not because you're bad, but because you're invisible.
+AI answers can affect discovery. This limited sample does not measure buyer use, market reach, or overall visibility. Missing checks are not negative checks.
 
 This Revelation connects three things:
 1. Content Volume: Are they producing enough to be known? (${ctx.totalPostsPerWeek} posts/week)
@@ -676,13 +679,13 @@ This Revelation connects three things:
 3. AI Discoverability: When their ICP asks AI for help, are they mentioned?
 
 AI DISCOVERABILITY DATA:
-- Claude: ${ctx.aiDiscoverability.claude.found ? 'FOUND' : 'Not found'} — recommended instead: ${ctx.aiDiscoverability.claude.recommended.join(', ') || 'N/A'}
-- ChatGPT: ${ctx.aiDiscoverability.chatgpt.found ? 'FOUND' : 'Not found'} — recommended instead: ${ctx.aiDiscoverability.chatgpt.recommended.join(', ') || 'N/A'}
-- Perplexity: ${ctx.aiDiscoverability.perplexity.found ? 'FOUND' : 'Not found'} — recommended instead: ${ctx.aiDiscoverability.perplexity.recommended.join(', ') || 'N/A'}
+- Claude: ${!ctx.aiDiscoverability.claude.available ? 'Not measured' : ctx.aiDiscoverability.claude.found ? 'Mentioned in sample' : 'Not mentioned in sample'} — recommended instead: ${ctx.aiDiscoverability.claude.recommended.join(', ') || 'N/A'}
+- ChatGPT / OpenAI sample (source: ${ctx.aiDiscoverability.chatgpt.source || 'not recorded'}): ${!ctx.aiDiscoverability.chatgpt.available ? 'Not measured' : ctx.aiDiscoverability.chatgpt.found ? 'Mentioned in sample' : 'Not mentioned in sample'} — recommended instead: ${ctx.aiDiscoverability.chatgpt.recommended.join(', ') || 'N/A'}
+- Perplexity: ${!ctx.aiDiscoverability.perplexity.available ? 'Not measured' : ctx.aiDiscoverability.perplexity.found ? 'Mentioned in sample' : 'Not mentioned in sample'} — recommended instead: ${ctx.aiDiscoverability.perplexity.recommended.join(', ') || 'N/A'}
 
-Found in ${ctx.aiDiscoverability.foundInCount} of 3 LLMs.
+Found in ${ctx.aiDiscoverability.foundInCount} of ${ctx.aiDiscoverability.checkedCount} usable provider samples.
 
-IMPORTANT: The AI discoverability data above reflects automated detection. If the data says "Not found" but raw responses below mention the founder or agency, the detection may have missed it. Use the RAW responses to make your own judgment about visibility.
+IMPORTANT: The AI discoverability data above reflects automated detection. If the data says "Not mentioned in sample" but raw responses below mention the founder or agency, the detection may have missed it. Use the RAW responses to make your own judgment about visibility.
 
 RAW AI RESPONSE EXCERPTS:
 Claude: "${ctx.aiDiscoverability.claude.context || 'No response captured'}"
@@ -690,8 +693,8 @@ ChatGPT: "${ctx.aiDiscoverability.chatgpt.context || 'No response captured'}"
 Perplexity: "${ctx.aiDiscoverability.perplexity.context || 'No response captured'}"
 
 WHAT TO NOTICE:
-- If found in all 3: that's rare—acknowledge it
-- If found in 0: what does their content/proof situation look like? Is this fixable?
+- If mentioned across all usable samples, acknowledge only the observed sample.
+- If not mentioned in a usable sample, consider verifiable content/proof opportunities. If none were measured, do not make a visibility claim.
 - Who IS being recommended? What are they doing differently?
 - Is their content addressing ICP problems, or talking about themselves?
 

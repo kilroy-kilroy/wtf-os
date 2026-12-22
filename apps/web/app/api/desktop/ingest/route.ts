@@ -180,11 +180,11 @@ export async function POST(request: NextRequest) {
       }, 2);
 
       markdownResponse = response.content;
-      modelUsed = 'claude-sonnet-5-5';
+      modelUsed = response.model ?? 'claude-opus-5-6';
       usage = response.usage;
     } catch (error) {
     const failure = labFailure(error); if (failure) return failure;
-      console.error('Claude analysis failed, trying GPT-4o:', error);
+      console.error('Claude analysis failed, trying GPT-6.2 Sol:', error);
 
       try {
         const response = await retryWithBackoff(async () => {
@@ -192,15 +192,15 @@ export async function POST(request: NextRequest) {
             'call-lab-pro',
             CALLLAB_PRO_MARKDOWN_SYSTEM,
             CALLLAB_PRO_MARKDOWN_USER(promptParams),
-            { provider: 'openai', model: 'gpt-4o' }
+            { provider: 'openai', model: 'gpt-6.2-sol' }
           );
         }, 2);
 
         markdownResponse = response.content;
-        modelUsed = 'gpt-4o';
+        modelUsed = response.model ?? 'gpt-6.2-sol';
         usage = response.usage;
       } catch (fallbackError) {
-        console.error('GPT-4o fallback also failed:', fallbackError);
+        console.error('GPT-6.2 Sol fallback also failed:', fallbackError);
 
         await updateIngestionItemStatus(
           supabase,

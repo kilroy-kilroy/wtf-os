@@ -38,7 +38,7 @@ export function CallLabLiteReport({ content }: CallLabLiteReportProps) {
       <div className="bg-[#1A1A1A] border-2 border-[#E51B23] p-6 rounded">
         <h2 className="font-anton text-xl text-[#E51B23] mb-4">📊 EXECUTIVE SUMMARY</h2>
 
-        <div className="flex items-start justify-between gap-6">
+        <div className="flex flex-col sm:flex-row items-start justify-between gap-6">
           <div className="flex-1">
             <div className="text-sm text-[#B3B3B3] space-y-1">
               <div><strong className="text-white">Call:</strong> {call || 'N/A'}</div>
@@ -51,7 +51,9 @@ export function CallLabLiteReport({ content }: CallLabLiteReportProps) {
               )}
             </div>
           </div>
-          {score !== null && <LiteScoreBadge score={score} effectiveness={effectiveness} />}
+          {score === null ? (
+            <p className="text-sm text-[#B3B3B3] shrink-0">Score not observed</p>
+          ) : <LiteScoreBadge score={score} effectiveness={effectiveness} />}
         </div>
       </div>
 

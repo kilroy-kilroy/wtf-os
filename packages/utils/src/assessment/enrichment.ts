@@ -1,3 +1,4 @@
+import { OPENAI_SAMPLE_MODEL, openAIChatOptions, requireCompletionText } from '../../model-policy';
 /**
  * V4 Enrichment Pipeline
  * Orchestrates external data collection + AI analysis in parallel:
@@ -102,6 +103,7 @@ interface LLMAwarenessCheck {
   founderMentioned: boolean;
   competitorsMentioned: string[];
   rawResponse?: string;
+  source?: 'chatgpt' | 'openai-api' | 'mixed';
   error?: string;
 }
 
@@ -1012,7 +1014,7 @@ function extractCompetitorNames(text: string, intakeData: IntakeData): string[] 
 
 async function checkLLMAwareness(
   provider: string,
-  apiCall: (prompt: string) => Promise<string>,
+  apiCall: (prompt: string) => Promise<string | { text: string; source: 'chatgpt' | 'openai-api' }>,
   intakeData: IntakeData,
   prompts?: string[],
 ): Promise<LLMAwarenessCheck> {
@@ -1021,10 +1023,10 @@ async function checkLLMAwareness(
     console.log(`[LLM-${provider}] Queries:`, prompts);
     const responses = await Promise.allSettled(prompts.map(p => apiCall(p)));
 
-    const allText = responses
-      .filter((r): r is PromiseFulfilledResult<string> => r.status === 'fulfilled')
-      .map(r => r.value)
-      .join('\n');
+    const successful = responses.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
+    const sources = new Set(successful.flatMap(value => typeof value === 'string' ? [] : [value.source]));
+    const source = sources.size > 1 ? 'mixed' : [...sources][0];
+    const allText = successful.map(value => typeof value === 'string' ? value : value.text).join('\n').trim();
 
     if (!allText) {
       console.log(`[LLM-${provider}] No responses received`);
@@ -1042,6 +1044,7 @@ async function checkLLMAwareness(
       ...mentions,
       competitorsMentioned: competitors,
       rawResponse: allText.substring(0, 5000),
+      ...(source ? { source } : {}),
     };
   } catch (error: any) {
     return { provider, available: false, agencyMentioned: false, founderMentioned: false, competitorsMentioned: [], error: error.message };
@@ -1070,16 +1073,20 @@ async function callClaude(prompt: string): Promise<string> {
     signal: AbortSignal.timeout(30000)
   });
 
-  const data = await response.json();
-  return data.content?.filter((c: any) => c.type === 'text').map((c: any) => c.text).join('\n') || '';
+  if (!response.ok) throw new Error(`Anthropic awareness request failed (HTTP ${response.status})`);
+  const data = await response.json() as {stop_reason?: string; content?: Array<{type: string; text?: string}>};
+  if (data.stop_reason === 'refusal' || data.stop_reason === 'max_tokens') throw new Error('Incomplete Claude awareness answer');
+  const content = data.content?.filter((c: any) => c.type === 'text').map((c: any) => c.text).join('\n').trim();
+  if (!content) throw new Error('No Claude awareness answer');
+  return content;
 }
 
-async function callChatGPT(prompt: string): Promise<string> {
+async function callChatGPT(prompt: string): Promise<{ text: string; source: 'chatgpt' | 'openai-api' }> {
   // Try Bright Data ChatGPT scraper first (real ChatGPT responses)
   if (BRIGHT_DATA_API) {
     try {
       const result = await bdSearchChatGPT(prompt);
-      if (result) return result;
+      if (result?.trim()) return { text: result, source: 'chatgpt' };
     } catch {
       console.log('[v4] Bright Data ChatGPT failed, falling back to OpenAI API');
     }
@@ -1096,15 +1103,14 @@ async function callChatGPT(prompt: string): Promise<string> {
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
-      model: 'gpt-4o-mini',
-      max_tokens: 1000,
+      ...openAIChatOptions(OPENAI_SAMPLE_MODEL, 1800),
       messages: [{ role: 'user', content: prompt }]
     }),
     signal: AbortSignal.timeout(30000)
   });
 
-  const data = await response.json();
-  return data.choices?.[0]?.message?.content || '';
+  if (!response.ok) throw new Error(`OpenAI awareness request failed (HTTP ${response.status})`);
+  return { text: requireCompletionText(await response.json()), source: 'openai-api' };
 }
 
 async function callPerplexity(prompt: string): Promise<string> {
@@ -1118,15 +1124,15 @@ async function callPerplexity(prompt: string): Promise<string> {
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
-      model: 'llama-3.1-sonar-small-128k-online',
+      model: 'sonar-pro',
       max_tokens: 1000,
       messages: [{ role: 'user', content: prompt }]
     }),
     signal: AbortSignal.timeout(30000)
   });
 
-  const data = await response.json();
-  return data.choices?.[0]?.message?.content || '';
+  if (!response.ok) throw new Error(`Perplexity awareness request failed (HTTP ${response.status})`);
+  return requireCompletionText(await response.json());
 }
 
 async function runLLMAwarenessChecks(intakeData: IntakeData): Promise<LLMAwarenessResult> {

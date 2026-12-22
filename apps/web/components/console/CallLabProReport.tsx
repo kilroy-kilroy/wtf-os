@@ -1,6 +1,9 @@
 'use client';
 
 import { useMemo } from 'react';
+import { ConsoleMarkdownRenderer } from './ConsoleMarkdownRenderer';
+import { CallLabLiteReport } from './CallLabLiteReport';
+import { isLegacyProMarkdownReport, parseCallReportScore } from '@/lib/call-lab/report-format';
 
 interface CallLabProReportProps {
   content: string;
@@ -70,7 +73,7 @@ interface ParsedReport {
   // Executive Summary
   callInfo: string;
   duration: string;
-  score: number;
+  score: number | null;
   dynamicsProfile: string;
   executiveSummary: string;
 
@@ -110,7 +113,7 @@ function parseReport(content: string): ParsedReport {
   const report: ParsedReport = {
     callInfo: '',
     duration: '',
-    score: 0,
+    score: null,
     dynamicsProfile: '',
     executiveSummary: '',
     performanceScores: [],
@@ -133,8 +136,7 @@ function parseReport(content: string): ParsedReport {
   const durationMatch = content.match(/\*\*Duration:\*\*\s*([^\n]+)/);
   if (durationMatch) report.duration = durationMatch[1].trim();
 
-  const scoreMatch = content.match(/\*\*(?:Overall )?Score:\*\*\s*(\d+(?:\.\d+)?)/i);
-  if (scoreMatch) report.score = parseFloat(scoreMatch[1]);
+  report.score = parseCallReportScore(content);
 
   const profileMatch = content.match(/\*\*(?:Sales )?Dynamics Profile:\*\*\s*([^\n]+)/i);
   if (profileMatch) report.dynamicsProfile = profileMatch[1].trim();
@@ -640,6 +642,10 @@ function ProgressBar({ score, label }: { score: number; label: string }) {
 export function CallLabProReport({ content }: CallLabProReportProps) {
   const report = useMemo(() => parseReport(content), [content]);
 
+  // Modern prompts do not use the historical Pro card structure. Keep the
+  // complete report and its evidence visible, even if the model varies headings.
+  if (!isLegacyProMarkdownReport(content)) return <CallLabLiteReport content={content} />;
+
   return (
     <div className="space-y-8">
       {/* SECTION 1: Executive Summary */}
@@ -659,7 +665,9 @@ export function CallLabProReport({ content }: CallLabProReportProps) {
               )}
             </div>
           </div>
-          <ScoreBadge score={report.score} />
+          {report.score === null ? (
+            <div className="text-sm text-[#B3B3B3] shrink-0">Score not observed</div>
+          ) : <ScoreBadge score={report.score} />}
         </div>
 
         {report.executiveSummary && (
@@ -885,6 +893,13 @@ export function CallLabProReport({ content }: CallLabProReportProps) {
           <p className="text-white text-lg font-semibold">{report.bottomLineInsight}</p>
         </div>
       )}
+
+      {/* Historical extraction can miss prose or unfamiliar headings. Retain
+          the original analysis, including evidence and limitations. */}
+      <details className="rounded border border-[#333] p-4">
+        <summary className="cursor-pointer font-semibold text-[#FFDE59]">Read full analysis</summary>
+        <div className="mt-4"><ConsoleMarkdownRenderer content={report.rawContent} /></div>
+      </details>
 
       {/* Footer */}
       <div className="text-center text-sm text-[#666] pt-4 border-t border-[#333]">

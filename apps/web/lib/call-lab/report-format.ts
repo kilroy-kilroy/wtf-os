@@ -12,6 +12,20 @@
  * summary top matter. This helper lets the report page route Lite markdown to a
  * general markdown renderer instead.
  */
+/** Only legacy Pro reports should use the format-dependent card parser. */
+export function isLegacyProMarkdownReport(markdown: string | null | undefined): boolean {
+  if (!markdown) return false;
+  return /^(?:#{1,3}[ \t]*(?:\d+\.[ \t]*)?|\*\*)[ \t]*(?:STRENGTHS DETECTED|FRICTION DETECTED|TRUST ACCELERATION MAP|PERFORMANCE SCORES|BOTTOM LINE INSIGHT)\b/im.test(markdown);
+}
+
+/** Never turn an unobserved, invalid, or missing call score into a numeric zero. */
+export function parseCallReportScore(markdown: string): number | null {
+  const line = markdown.replace(/\*/g, '').match(/^[ \t]*(?:Overall[ \t]+)?Score:[ \t]*([^\n\r]+)/im)?.[1];
+  const match = line?.trim().match(/^(\d+(?:\.\d+)?)(?:[ \t]*\/[ \t]*10)?(?=[ \t]*(?:\||$))/);
+  const score = match ? Number(match[1]) : NaN;
+  return Number.isFinite(score) && score >= 0 && score <= 10 ? score : null;
+}
+
 export function isLiteMarkdownReport(markdown: string | null | undefined): boolean {
   if (!markdown) return false;
 
@@ -47,8 +61,7 @@ export function parseLiteReportHeader(markdown: string): LiteReportHeader {
   const scoreLine = grab(/\*\*Score:\*\*\s*([^\n]+)/i);
   const dynamicsProfile = grab(/\*\*Dynamics Profile:\*\*\s*([^\n]+)/i);
 
-  const scoreNum = scoreLine.match(/(\d+(?:\.\d+)?)\s*\/\s*10/);
-  const score = scoreNum ? parseFloat(scoreNum[1]) : null;
+  const score = parseCallReportScore(markdown);
   const effectiveness = scoreLine.match(/Effectiveness:\s*([^\n|]+)/i)?.[1]?.trim() ?? "";
 
   // Strip only the four known label lines; keep the intro paragraph and the

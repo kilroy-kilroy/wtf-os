@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isLiteMarkdownReport, parseLiteReportHeader } from "./report-format";
+import { isLiteMarkdownReport, parseLiteReportHeader, isLegacyProMarkdownReport, parseCallReportScore } from "./report-format";
 
 // A trimmed sample of the real Lite markdown emitted for call_scores rows
 // (version "lite"). Headers: WHAT WORKED / WHAT TO WATCH / ONE MOVE TO LEVEL UP
@@ -98,5 +98,28 @@ describe("parseLiteReportHeader", () => {
     const h = parseLiteReportHeader("**Score:** 7.5/10\n\n## WHAT WORKED\n\nx");
     expect(h.score).toBe(7.5);
     expect(h.effectiveness).toBe("");
+  });
+});
+
+describe("format-independent call scores", () => {
+  it("keeps a real zero, decimals, and historical numeric scores", () => {
+    expect(parseCallReportScore("**Score:** 0/10")).toBe(0);
+    expect(parseCallReportScore("**Score:** 7.5/10 | Effectiveness: Medium")).toBe(7.5);
+    expect(parseCallReportScore("Overall Score: 8")).toBe(8);
+  });
+
+  it("rejects missing, out-of-range and unobserved scores", () => {
+    for (const markdown of ["**Score:** Not observed/10", "**Score:** 11/10", "**Score:** -1/10", "**Score:** 3/5", "No score available"]) {
+      expect(parseCallReportScore(markdown)).toBeNull();
+      expect(parseLiteReportHeader(markdown).score).toBeNull();
+    }
+  });
+
+  it("recognizes historical rich Pro but not the modern prose prompt", () => {
+    expect(isLegacyProMarkdownReport(PRO_MARKDOWN)).toBe(true);
+    const modern = "**Score:** Not observed/10\n\n## THE ONE THING\nAsk what changed.\n\n## WHAT WORKED\nEvidence.\n\n## FOLLOW-UP DRAFT\nThanks for the conversation.\n\n## LIMITATIONS\nTranscript incomplete.";
+    expect(isLegacyProMarkdownReport(modern)).toBe(false);
+    expect(parseLiteReportHeader(modern).body).toContain("## FOLLOW-UP DRAFT");
+    expect(parseLiteReportHeader(modern).body).toContain("## LIMITATIONS");
   });
 });

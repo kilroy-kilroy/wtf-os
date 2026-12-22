@@ -114,10 +114,10 @@ export interface AuthorityGapResult {
   canRender: boolean;
   contentVolumeScore: number;
   proofScore: number;
-  aiDiscoverabilityScore: number;
-  overallAuthorityScore: number;
-  invisibleToBuyersCount: number;
-  totalMarketInquiries: number;
+  aiDiscoverabilityScore: number | null;
+  overallAuthorityScore: number | null;
+  invisibleToBuyersCount: number | null;
+  totalMarketInquiries: number | null;
   competitorComparison: Array<{
     name: string;
     contentSignals: number | string;
@@ -259,7 +259,7 @@ const RANGE_MIDPOINTS = {
 
 const REFERRAL_NETWORK_MULTIPLIER = 1.5;
 const REFERRER_ANNUAL_CHURN_RATE = 0.15;
-const AI_BUYER_USAGE_RATE = 0.64;
+
 
 const VALUATION_MULTIPLES = {
   distressed: 0.2,
@@ -597,20 +597,13 @@ export function calculateAuthorityGap(
 
     // AI Discoverability
     const llm = enrichment?.llmAwareness;
-    const aiFoundCount = [
-      llm?.claude?.agencyMentioned,
-      llm?.chatgpt?.agencyMentioned,
-      llm?.perplexity?.agencyMentioned,
-    ].filter(Boolean).length;
-    const aiDiscoverabilityScore = (aiFoundCount / 3) * 100;
-
-    // Invisible buyers
-    const closeRateMidpoint = getCloseRateMidpoint(data.closeRate);
-    const totalMarketInquiries = data.monthlyLeads / (closeRateMidpoint / 100);
-    const buyersUsingAI = Math.round(totalMarketInquiries * AI_BUYER_USAGE_RATE);
-    const invisibleToBuyersCount = aiDiscoverabilityScore < 50
-      ? Math.round(buyersUsingAI * (1 - aiDiscoverabilityScore / 100))
-      : 0;
+    const measured = [llm?.claude, llm?.chatgpt, llm?.perplexity].filter(check => check?.available === true);
+    const aiFoundCount = measured.filter(check => check?.agencyMentioned).length;
+    const aiDiscoverabilityScore = measured.length ? (aiFoundCount / measured.length) * 100 : null;
+    // The sampled mentions cannot estimate how many prospective buyers are invisible.
+    // Preserve the legacy field shape but do not manufacture market reach.
+    const invisibleToBuyersCount = null;
+    const totalMarketInquiries = null;
 
     // Competitor comparison
     let competitorComparison: AuthorityGapResult['competitorComparison'] = null;
@@ -636,9 +629,9 @@ export function calculateAuthorityGap(
       };
     }
 
-    const overallAuthorityScore = Math.round(
-      (contentVolumeScore * 0.3) + (proofScore * 0.3) + (aiDiscoverabilityScore * 0.4)
-    );
+    const overallAuthorityScore = measured.length === 3 && aiDiscoverabilityScore !== null
+      ? Math.round((contentVolumeScore * 0.3) + (proofScore * 0.3) + (aiDiscoverabilityScore * 0.4))
+      : null;
 
     return {
       canRender: true,
@@ -647,7 +640,7 @@ export function calculateAuthorityGap(
       aiDiscoverabilityScore,
       overallAuthorityScore,
       invisibleToBuyersCount,
-      totalMarketInquiries: Math.round(totalMarketInquiries),
+      totalMarketInquiries,
       competitorComparison,
       problemCoverage,
       aiResults: {

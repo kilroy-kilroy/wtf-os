@@ -67,6 +67,7 @@ export default async function DiscoveryReportPage({
   // Reports are accessible by owner or via direct link (lead magnet flow)
 
   const isPro = report.version === 'pro';
+  const hasReport = Boolean(report.markdown_response?.trim());
   const createdDate = new Date(report.created_at).toLocaleDateString('en-US', {
     year: 'numeric',
     month: 'long',
@@ -103,14 +104,14 @@ export default async function DiscoveryReportPage({
 
         {/* Report Header */}
         <ConsolePanel className="mb-6">
-          <div className="flex items-start justify-between">
+          <div className="flex flex-col sm:flex-row gap-4 items-start justify-between">
             <div>
               <ConsoleHeading level={1} variant="yellow">
                 DISCOVERY LAB {isPro && <span className="text-[#E51B23]">PRO</span>}
               </ConsoleHeading>
               <p className="text-[#666] text-sm mt-1">{createdDate}</p>
             </div>
-            <div className="text-right">
+            <div className="sm:text-right break-words min-w-0">
               <p className="text-[#FFDE59] font-anton text-lg uppercase tracking-wide">
                 {report.target_company}
               </p>
@@ -128,17 +129,21 @@ export default async function DiscoveryReportPage({
 
         {/* Report Content */}
         <ConsolePanel>
-          {report.markdown_response ? (
+          {hasReport && report.markdown_response ? (
             <ConsoleMarkdownRenderer content={report.markdown_response} />
           ) : (
             <div className="text-center py-12">
-              <p className="text-[#666]">Report content not available</p>
+              <p className="text-white font-semibold">This report has no saved analysis.</p>
+              <p className="text-[#B3B3B3] text-sm mt-2">Return to Discovery Lab to generate a new call guide.</p>
+              <Link href={isPro ? '/discovery-lab-pro/create' : '/discovery-lab'} className="inline-block mt-5 text-[#FFDE59] underline">
+                Start new research
+              </Link>
             </div>
           )}
         </ConsolePanel>
 
         {/* Upgrade CTA for Lite reports */}
-        {!isPro && (
+        {!isPro && hasReport && (
           <div className="mt-8 bg-[#111] border-2 border-[#E51B23] rounded-lg p-8">
             <div className="text-center mb-6">
               <h2 className="font-anton text-2xl text-[#FFDE59] uppercase tracking-wide mb-2">

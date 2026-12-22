@@ -5,6 +5,7 @@ import { nanoid } from 'nanoid';
 import { createServerClient } from '@repo/db/client';
 import { createInstantReport, type InstantReportAnalysis } from '@repo/db';
 import { runModel, parseModelJSON, retryWithBackoff } from '@repo/utils';
+import { validateInstantAnalysis } from '@/lib/labs/instant-analysis';
 import {
   CALL_LAB_INSTANT_SYSTEM,
   CALL_LAB_INSTANT_USER,
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest) {
     if (!Number.isFinite(duration) || duration < 1 || duration > 120) throw new LabError(400, 'Duration must be between 1 and 120 seconds.');
     if (!audioFile.type.startsWith('audio/') && audioFile.type !== 'video/webm') throw new LabError(400, 'Unsupported audio format.');
 
-    // Initialize OpenAI for Whisper
+    // Initialize OpenAI for transcription
     const openaiKey = process.env.OPENAI_API_KEY;
     if (!openaiKey) {
       return NextResponse.json(
@@ -60,17 +61,15 @@ export async function POST(request: NextRequest) {
 
     const openai = new OpenAI({ apiKey: openaiKey });
 
-    // Step 1: Transcribe with Whisper
+    // Step 1: Transcribe with the current speech model
     let transcript: string;
     try {
       const transcription = await openai.audio.transcriptions.create({
         file: audioFile,
-        model: 'whisper-1',
-        language: 'en',
-        response_format: 'text',
+        model: 'gpt-transcribe',
       });
 
-      transcript = transcription as unknown as string;
+      transcript = typeof transcription === 'string' ? transcription : transcription.text;
 
       if (!transcript || transcript.trim().length === 0) {
         return NextResponse.json(
@@ -78,8 +77,8 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
-    } catch (whisperError) {
-      console.error('Whisper transcription error:', whisperError);
+    } catch (transcriptionError) {
+      console.error('Audio transcription error:', transcriptionError);
       return NextResponse.json(
         {
           error: 'Failed to transcribe audio',
@@ -106,11 +105,12 @@ export async function POST(request: NextRequest) {
         );
       });
 
-      analysisResult = parseModelJSON<CallLabInstantResponse>(response.content);
+      analysisResult = validateInstantAnalysis(parseModelJSON<CallLabInstantResponse>(response.content));
+      modelUsed = response.model ?? 'claude-sonnet-5-5';
     } catch (claudeError) {
-      console.error('Claude analysis error, trying GPT-4o fallback:', claudeError);
+      console.error('Claude analysis error, trying GPT-6.2 Sol fallback:', claudeError);
 
-      // Fallback to GPT-4o
+      // Fallback to GPT-6.2 Sol
       try {
         const response = await retryWithBackoff(async () => {
           return await runModel(
@@ -121,14 +121,14 @@ export async function POST(request: NextRequest) {
               scenario: scenario || undefined,
               duration_seconds: duration,
             }),
-            { provider: 'openai', model: 'gpt-4o' }
+            { provider: 'openai', model: 'gpt-6.2-sol' }
           );
         });
 
-        analysisResult = parseModelJSON<CallLabInstantResponse>(response.content);
-        modelUsed = 'gpt-4o';
+        analysisResult = validateInstantAnalysis(parseModelJSON<CallLabInstantResponse>(response.content));
+        modelUsed = response.model ?? 'gpt-6.2-sol';
       } catch (gptError) {
-        console.error('GPT-4o fallback error:', gptError);
+        console.error('GPT-6.2 Sol fallback error:', gptError);
         return NextResponse.json(
           {
             error: 'Failed to analyze pitch',
@@ -137,11 +137,6 @@ export async function POST(request: NextRequest) {
           { status: 500 }
         );
       }
-    }
-
-    // Validate score
-    if (!analysisResult.score || analysisResult.score < 1 || analysisResult.score > 10) {
-      analysisResult.score = 5; // Default to middle score if invalid
     }
 
     // Step 3: Generate report ID and save to database

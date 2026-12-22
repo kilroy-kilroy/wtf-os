@@ -305,25 +305,25 @@ export async function POST(request: NextRequest) {
       });
 
       usage = response.usage;
-      modelUsed = 'claude-sonnet-5-5';
+      modelUsed = response.model ?? (version === 'pro' ? 'claude-opus-5-6' : 'claude-sonnet-5-5');
       markdownResponse = response.content;
     } catch (error) {
-      console.error('Error running Claude analysis, trying GPT-4o fallback:', error);
+      console.error('Error running Claude analysis, trying GPT-6.2 Sol fallback:', error);
 
-      // Try GPT-4o as fallback
+      // Try GPT-6.2 Sol as fallback
       try {
         const response = await retryWithBackoff(async () => {
           return await runLabModel('discovery-lab-' + version, systemPrompt, userPrompt, {
             provider: 'openai',
-            model: 'gpt-4o',
+            model: 'gpt-6.2-sol',
           });
         });
 
         usage = response.usage;
-        modelUsed = 'gpt-4o';
+        modelUsed = response.model ?? 'gpt-6.2-sol';
         markdownResponse = response.content;
       } catch (fallbackError) {
-        console.error('Error running GPT-4o fallback:', fallbackError);
+        console.error('Error running GPT-6.2 Sol fallback:', fallbackError);
 
         return NextResponse.json(
           {

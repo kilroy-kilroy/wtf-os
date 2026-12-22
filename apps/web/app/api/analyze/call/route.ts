@@ -217,12 +217,12 @@ export async function POST(request: NextRequest) {
         }, 2); // Limit retries: Pro analysis (16K tokens) can take 60-120s per attempt
 
         usage = response.usage;
-        modelUsed = 'claude-sonnet-5-5';
+        modelUsed = response.model ?? (version === 'pro' ? 'claude-opus-5-6' : 'claude-sonnet-5-5');
         markdownResponse = groundMarkdownEvidence(response.content, ingestionItem.raw_content);
       } catch (error) {
-        console.error('Error running Claude analysis, trying GPT-4o fallback:', error);
+        console.error('Error running Claude analysis, trying GPT-6.2 Sol fallback:', error);
 
-        // Try GPT-4o as fallback
+        // Try GPT-6.2 Sol as fallback
         try {
           const systemPrompt =
             version === 'pro'
@@ -236,15 +236,15 @@ export async function POST(request: NextRequest) {
           const response = await retryWithBackoff(async () => {
             return await runLabModel('call-lab-' + version, systemPrompt, userPrompt, {
               provider: 'openai',
-              model: 'gpt-4o',
+              model: 'gpt-6.2-sol',
             });
           }, 2); // Limit retries to stay within 300s maxDuration
 
           usage = response.usage;
-          modelUsed = 'gpt-4o';
+          modelUsed = response.model ?? 'gpt-6.2-sol';
           markdownResponse = groundMarkdownEvidence(response.content, ingestionItem.raw_content);
         } catch (fallbackError) {
-          console.error('Error running GPT-4o fallback:', fallbackError);
+          console.error('Error running GPT-6.2 Sol fallback:', fallbackError);
 
           await updateIngestionItemStatus(
             supabase,
@@ -366,7 +366,7 @@ ${indexedTranscript(ingestionItem.raw_content)}`;
           }, 2); // Limit retries: Pro JSON analysis can take 60-120s per attempt
 
           usage = response.usage;
-          modelUsed = 'claude-sonnet-5-5';
+          modelUsed = response.model ?? (version === 'pro' ? 'claude-opus-5-6' : 'claude-sonnet-5-5');
 
           // Parse JSON response - try to extract JSON from response
           let proResult;
@@ -509,31 +509,31 @@ ${indexedTranscript(ingestionItem.raw_content)}`;
         });
 
         usage = response.usage;
-        modelUsed = 'claude-sonnet-5-5';
+        modelUsed = response.model ?? (version === 'pro' ? 'claude-opus-5-6' : 'claude-sonnet-5-5');
 
         // Parse JSON response
         analysisResult = parseModelJSON<CallLabLiteResponse>(response.content);
       } catch (error) {
-        console.error('Error running Claude analysis, trying GPT-4o fallback:', error);
+        console.error('Error running Claude analysis, trying GPT-6.2 Sol fallback:', error);
 
-        // Try GPT-4o as fallback
+        // Try GPT-6.2 Sol as fallback
         try {
           const response = await retryWithBackoff(async () => {
             return await runLabModel(
               'call-lab-lite',
               CALL_LAB_LITE_SYSTEM,
               CALL_LAB_LITE_USER(jsonPromptParams),
-              { provider: 'openai', model: 'gpt-4o' }
+              { provider: 'openai', model: 'gpt-6.2-sol' }
             );
           });
 
           usage = response.usage;
-          modelUsed = 'gpt-4o';
+          modelUsed = response.model ?? 'gpt-6.2-sol';
 
           // Parse JSON response
           analysisResult = parseModelJSON<CallLabLiteResponse>(response.content);
         } catch (fallbackError) {
-          console.error('Error running GPT-4o fallback:', fallbackError);
+          console.error('Error running GPT-6.2 Sol fallback:', fallbackError);
 
           // Update status to failed
           await updateIngestionItemStatus(

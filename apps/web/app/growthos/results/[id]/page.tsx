@@ -3,6 +3,7 @@ import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { redirect, notFound } from 'next/navigation';
 import { requireAdmin } from '@/lib/contracts/require-admin';
 import Link from 'next/link';
+import { AI_VISIBILITY_PROVIDERS, aiVisibilityProviderLabel, getAIVisibilitySample } from '@/lib/labs/ai-visibility';
 import { FollowUpQuestionsSection, LTVSection } from './FollowUpSection';
 import ReportEngagementFooter from '@/components/ReportEngagementFooter';
 
@@ -321,6 +322,25 @@ export default async function ResultsPage({
         </div>
       </div>
 
+      {/* Put the existing priorities next to the overall result. No additional synthesis. */}
+      {scores.priorityActions?.length > 0 && (
+        <section aria-labelledby="priority-actions-heading" className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6 mb-6">
+          <h2 id="priority-actions-heading" className="text-lg font-bold text-white mb-2">Priority Actions</h2>
+          <p className="text-sm text-slate-400 mb-5">Start here. These are the recommended actions in order.</p>
+          <ol className="space-y-3">
+            {scores.priorityActions.map((action: any, index: number) => (
+              <li key={index} className="flex items-start gap-3 rounded-xl border border-slate-700/50 p-4">
+                <span aria-hidden="true" className="shrink-0 text-[#00D4FF] font-bold">{action.priority ?? index + 1}.</span>
+                <div className="min-w-0 break-words">
+                  <p className="font-semibold text-white">{action.action}</p>
+                  {action.why && <p className="text-sm text-slate-300 mt-1">{action.why}</p>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
       {/* ===== 2. WTF ZONES HEATMAP ===== */}
       <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6 mb-6">
         <h2 className="text-lg font-bold text-white mb-5">WTF Zones Heatmap</h2>
@@ -489,84 +509,66 @@ export default async function ResultsPage({
       {/* ===== 7. AI DISCOVERABILITY ===== */}
       {enrichment?.llmAwareness?.summary && (() => {
         const llm = enrichment.llmAwareness;
-        const aiScore = llm.summary.score;
+        const sample = getAIVisibilitySample(llm);
+        const score = sample.percent;
         return (
-          <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6 mb-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-white">AI Discoverability</h2>
-              <span className={`text-sm font-bold ${aiScore >= 50 ? 'text-[#00D4FF]' : 'text-[#E31B23]'}`}>{aiScore}%</span>
+          <section aria-labelledby="ai-discoverability-heading" className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6 mb-6">
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <h2 id="ai-discoverability-heading" className="text-lg font-bold text-white">AI Discoverability</h2>
+              <span className="text-sm font-semibold text-slate-300">{score === null ? 'Not measured' : `${score}% of checked providers`}</span>
             </div>
-            {aiScore === 0 ? (
-              <div className="mb-4">
-                <p className="text-sm text-[#E31B23] font-medium mb-2">You don&apos;t exist to AI.</p>
-                <p className="text-sm text-slate-400">We asked Claude, ChatGPT, and Perplexity the kinds of questions your ICP would actually type &mdash; real problems, real revenue numbers, asking for specific help. You weren&apos;t mentioned. Not once.</p>
-              </div>
-            ) : aiScore < 50 ? (
-              <p className="text-sm text-slate-400 mb-4">
-                We ran 3 queries across Claude, ChatGPT, and Perplexity. You appeared in {llm.summary.agencyMentionedIn} of {llm.summary.totalChecked} LLMs. AI is becoming how buyers discover agencies. If you&apos;re not in the training data, you&apos;re invisible to a growing chunk of your market.
-              </p>
+            {score === null ? (
+              <p className="text-sm text-slate-300 mb-4">No usable provider checks were available for this assessment. This does not tell us whether AI assistants mention your agency or founder.</p>
             ) : (
-              <p className="text-sm text-slate-400 mb-4">
-                The robots know who you are. You showed up in {llm.summary.agencyMentionedIn} of {llm.summary.totalChecked} LLMs when we asked about agencies for your ICP. That&apos;s a competitive moat. Protect it.
-              </p>
+              <>
+                <p className="text-sm text-slate-300 mb-2">
+                  Your agency or founder was mentioned by {sample.mentioned} of {sample.checked} successfully checked providers in this assessment.
+                </p>
+                <p className="text-xs text-slate-400 mb-4">This is a limited sample of answers, not a measure of all AI searches, training data, citations or buyer behavior.</p>
+              </>
             )}
-            <div className="grid grid-cols-3 gap-4 mb-4">
-              {(['claude', 'chatgpt', 'perplexity'] as const).map(provider => {
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+              {AI_VISIBILITY_PROVIDERS.map(provider => {
                 const check = llm[provider];
                 return (
                   <div key={provider} className="bg-slate-700/30 rounded-xl p-4 text-center">
-                    <p className="text-xs text-slate-500 capitalize mb-1">{provider}</p>
-                    {!check?.available ? (
-                      <p className="text-sm text-slate-600">Not checked</p>
+                    <p className="text-xs text-slate-400 capitalize mb-1">{aiVisibilityProviderLabel(provider, check?.source)}</p>
+                    {!check?.available || typeof check.agencyMentioned !== 'boolean' ? (
+                      <p className="text-sm text-slate-400">Not measured</p>
                     ) : (
                       <>
-                        <p className={`text-lg font-bold ${check.agencyMentioned ? 'text-[#00D4FF]' : 'text-[#E31B23]'}`}>
-                          {check.agencyMentioned ? '\u2713 Found' : '\u2717 Not Found'}
+                        <p className={`text-sm font-bold ${check.agencyMentioned ? 'text-[#00D4FF]' : 'text-slate-300'}`}>
+                          {check.agencyMentioned ? 'Mentioned in sample' : 'Not mentioned in sample'}
                         </p>
-                        {check.founderMentioned && <p className="text-xs text-slate-500 mt-1">Founder mentioned</p>}
+                        {check.founderMentioned && <p className="text-xs text-slate-400 mt-1">Founder mentioned</p>}
                       </>
                     )}
                   </div>
                 );
               })}
             </div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs text-slate-500 font-bold">AI Awareness Score</span>
-              <span className="text-xs font-bold text-[#00D4FF]">{aiScore}%</span>
-            </div>
-            <div className="h-2 bg-slate-700 rounded-full overflow-hidden mb-4">
-              <div className="h-full rounded-full" style={{ width: `${aiScore}%`, backgroundColor: aiScore >= 50 ? '#00D4FF' : '#E31B23' }} />
-            </div>
-            {llm.summary.topCompetitors?.length > 0 && aiScore > 0 && (
-              <div>
-                <p className="text-xs text-slate-500 font-bold uppercase mb-2">Competitors LLMs Recommend Instead</p>
+            {score !== null && llm.summary.topCompetitors?.length > 0 && (
+              <div className="mb-4">
+                <p className="text-xs text-slate-400 font-bold uppercase mb-2">Other names in sampled answers</p>
                 <div className="flex flex-wrap gap-2">
                   {llm.summary.topCompetitors.map((name: string, i: number) => (
-                    <span key={i} className="px-3 py-1 rounded-full bg-red-500/10 text-red-400 text-xs border border-red-500/20">{name}</span>
+                    <span key={i} className="px-3 py-1 rounded-full bg-slate-700/50 text-slate-200 text-xs">{name}</span>
                   ))}
                 </div>
               </div>
             )}
-            {aiScore === 0 && (
+            {Array.isArray(llm.summary.queriesUsed) && llm.summary.queriesUsed.length > 0 && (
               <div className="mt-4 bg-slate-700/30 rounded-xl p-4">
-                <p className="text-xs text-slate-500 font-bold uppercase mb-2">What Buyers Are Asking AI Right Now</p>
-                {llm.summary.queriesUsed?.length > 0 && (
-                  <div className="mb-3 space-y-1">
-                    {llm.summary.queriesUsed.map((q: string, i: number) => (
-                      <p key={i} className="text-sm text-white bg-slate-600/30 rounded-lg px-3 py-2 italic">&ldquo;{q}&rdquo;</p>
-                    ))}
-                  </div>
-                )}
-                <p className="text-sm text-slate-400 mb-2">We asked Claude, ChatGPT, and Perplexity these exact questions. You weren&apos;t mentioned. Not once.</p>
-                <ul className="space-y-1 text-sm text-slate-400">
-                  <li>&bull; AI is increasingly how people research purchases</li>
-                  <li>&bull; Your competitors ARE showing up</li>
-                  <li>&bull; This gap will widen, not shrink</li>
-                </ul>
-                <p className="text-sm text-[#00D4FF] mt-3 font-medium">The fix: become the answer. Your ICP is asking questions like {llm.summary.queriesUsed?.[0] ? `"${llm.summary.queriesUsed[0]}"` : 'these'} right now. You need content that answers those exact questions &mdash; not thought leadership, not brand awareness. Specific, tactical answers to specific problems. That&apos;s how you get cited.</p>
+                <p className="text-xs text-slate-400 font-bold uppercase mb-2">Queries selected for this assessment</p>
+                <div className="space-y-1">
+                  {llm.summary.queriesUsed.map((q: string, i: number) => (
+                    <p key={i} className="text-sm text-white italic break-words">&ldquo;{q}&rdquo;</p>
+                  ))}
+                </div>
+                <p className="text-sm text-slate-300 mt-3">Use these questions to check whether your website provides a clear, specific and verifiable answer. Repeat the checks over time before drawing conclusions.</p>
               </div>
             )}
-          </div>
+          </section>
         );
       })()}
 
@@ -731,34 +733,6 @@ export default async function ResultsPage({
               <strong className="text-white">Bottlenecks:</strong> {scores.founderOS.bottleneckAreas.join(', ')}
             </p>
           )}
-        </div>
-      )}
-
-      {/* ===== PRIORITY ACTIONS ===== */}
-      {scores.priorityActions?.length > 0 && (
-        <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6 mb-6">
-          <h2 className="text-lg font-bold text-white mb-5">Priority Actions</h2>
-          <p className="text-sm text-slate-400 mb-4">Based on everything above, here&apos;s what matters in order:</p>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-700">
-                  <th className="text-left py-2 text-xs text-slate-500 font-bold uppercase w-16">#</th>
-                  <th className="text-left py-2 text-xs text-slate-500 font-bold uppercase">Action</th>
-                  <th className="text-left py-2 text-xs text-slate-500 font-bold uppercase">Why</th>
-                </tr>
-              </thead>
-              <tbody>
-                {scores.priorityActions.map((action: any) => (
-                  <tr key={action.priority} className="border-b border-slate-700/50">
-                    <td className="py-3 text-[#00D4FF] font-bold">{action.priority}</td>
-                    <td className="py-3 text-white font-medium">{action.action}</td>
-                    <td className="py-3 text-slate-400">{action.why}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
         </div>
       )}
 

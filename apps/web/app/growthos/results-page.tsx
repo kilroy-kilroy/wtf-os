@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase-auth-server';
 import { redirect, notFound } from 'next/navigation';
 import Link from 'next/link';
+import { AI_VISIBILITY_PROVIDERS, aiVisibilityProviderLabel, getAIVisibilitySample } from '@/lib/labs/ai-visibility';
 
 // ============================================
 // SHARED COMPONENTS
@@ -203,15 +204,18 @@ function PipelineProbabilitySection({ data }: { data: any }) {
   );
 }
 
-function AuthorityGapSection({ data }: { data: any }) {
+function AuthorityGapSection({ data, awareness }: { data: any; awareness: any }) {
   if (!data?.canRender) return null;
 
+  const sample = getAIVisibilitySample(awareness);
   const scoreColor = data.overallAuthorityScore >= 60 ? '#22c55e'
     : data.overallAuthorityScore >= 30 ? '#f59e0b' : '#E31B23';
 
   return (
     <RevelationSection title="The Authority Gap" color={scoreColor}>
-      <BigNumber value={`${data.overallAuthorityScore}/100`} label="Overall Authority Score" color={scoreColor} />
+      {sample.checked === AI_VISIBILITY_PROVIDERS.length ? (
+        <BigNumber value={`${data.overallAuthorityScore}/100`} label="Estimated Authority Score" color={scoreColor} />
+      ) : <p className="text-sm text-slate-300">Authority score incomplete: some AI checks were not measured.</p>}
 
       <div className="grid grid-cols-3 gap-4 mt-6 mb-4">
         <div className="bg-slate-700/30 rounded-lg p-3 text-center">
@@ -223,31 +227,14 @@ function AuthorityGapSection({ data }: { data: any }) {
           <p className="text-[10px] text-slate-500">Proof Points</p>
         </div>
         <div className="bg-slate-700/30 rounded-lg p-3 text-center">
-          <p className="text-lg font-bold text-white">{data.aiDiscoverabilityScore}%</p>
+          <p className="text-lg font-bold text-white">{sample.percent === null ? 'Not measured' : `${sample.percent}% of checked providers`}</p>
           <p className="text-[10px] text-slate-500">AI Discoverability</p>
         </div>
       </div>
 
-      {/* AI Platform Results */}
-      <div className="grid grid-cols-3 gap-3 mb-4">
-        {['claude', 'chatgpt', 'perplexity'].map(platform => (
-          <div key={platform} className="bg-slate-700/30 rounded-xl p-3 text-center">
-            <p className="text-xs text-slate-500 capitalize mb-1">{platform}</p>
-            <p className={`text-sm font-bold ${data.aiResults[platform]?.found ? 'text-emerald-400' : 'text-red-400'}`}>
-              {data.aiResults[platform]?.found ? 'Found' : 'Not Found'}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      {data.invisibleToBuyersCount > 0 && (
-        <div className="bg-red-500/5 border border-red-500/20 rounded-xl p-4 mb-4">
-          <p className="text-sm text-red-300">
-            <strong>{data.invisibleToBuyersCount * 12} invisible prospects per year.</strong>{' '}
-            {data.invisibleToBuyersCount} potential buyers/month who never see you in AI search results.
-          </p>
-        </div>
-      )}
+      <p className="text-sm text-slate-400 mb-4">
+        {sample.percent === null ? 'No usable AI provider checks for this assessment.' : `Mentioned by ${sample.mentioned} of ${sample.checked} checked providers in the sampled answers.`} This does not measure buyer reach or training-data coverage.
+      </p>
 
       {data.problemCoverage && (
         <div className="text-sm text-slate-300 mb-3">
@@ -262,7 +249,7 @@ function AuthorityGapSection({ data }: { data: any }) {
 
       {data.competitorComparison && data.competitorComparison.length > 0 && (
         <div className="mt-4">
-          <p className="text-xs text-slate-500 mb-2 font-semibold uppercase">Who&apos;s surfacing instead:</p>
+          <p className="text-xs text-slate-500 mb-2 font-semibold uppercase">Other agencies found in research:</p>
           <div className="space-y-1">
             {data.competitorComparison.slice(0, 3).map((c: any, i: number) => (
               <div key={i} className="flex justify-between text-xs bg-slate-700/20 rounded-lg px-3 py-2">
@@ -563,7 +550,7 @@ export default async function ResultsPage({ params }: { params: { id: string } }
       {/* REVELATIONS */}
       {revelations?.founderTax && <FounderTaxSection data={revelations.founderTax} />}
       {revelations?.pipelineProbability && <PipelineProbabilitySection data={revelations.pipelineProbability} />}
-      {revelations?.authorityGap && <AuthorityGapSection data={revelations.authorityGap} />}
+      {revelations?.authorityGap && <AuthorityGapSection data={revelations.authorityGap} awareness={enrichment?.llmAwareness} />}
       {revelations?.positioningCollision && <PositioningCollisionSection data={revelations.positioningCollision} />}
       {revelations?.trajectoryFork && <TrajectoryForkSection data={revelations.trajectoryFork} />}
 
@@ -864,29 +851,32 @@ export default async function ResultsPage({ params }: { params: { id: string } }
         <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6 mb-6">
           <h2 className="text-lg font-bold text-white mb-4 font-anton uppercase tracking-wide">AI Awareness Check</h2>
           <p className="text-sm text-slate-400 mb-4">
-            We asked Claude, ChatGPT, and Perplexity who the best agencies are for your ICP.
+            Provider samples in this assessment. These checks do not establish visibility across all AI searches.
           </p>
           <div className="grid grid-cols-3 gap-4">
-            {['claude', 'chatgpt', 'perplexity'].map(provider => {
+            {AI_VISIBILITY_PROVIDERS.map(provider => {
               const check = enrichment.llmAwareness[provider];
-              if (!check?.available) return (
+              if (!check?.available || typeof check.agencyMentioned !== 'boolean') return (
                 <div key={provider} className="bg-slate-700/30 rounded-xl p-4 text-center">
-                  <p className="text-xs text-slate-500 capitalize mb-1">{provider}</p>
-                  <p className="text-sm text-slate-600">Not checked</p>
+                  <p className="text-xs text-slate-500 capitalize mb-1">{aiVisibilityProviderLabel(provider, check?.source)}</p>
+                  <p className="text-sm text-slate-600">Not measured</p>
                 </div>
               );
               return (
                 <div key={provider} className="bg-slate-700/30 rounded-xl p-4 text-center">
-                  <p className="text-xs text-slate-500 capitalize mb-1">{provider}</p>
+                  <p className="text-xs text-slate-500 capitalize mb-1">{aiVisibilityProviderLabel(provider, check?.source)}</p>
                   <p className={`text-sm font-bold ${check.agencyMentioned ? 'text-emerald-400' : 'text-red-400'}`}>
-                    {check.agencyMentioned ? 'Found' : 'Not Found'}
+                    {check.agencyMentioned ? 'Mentioned in sample' : 'Not mentioned in sample'}
                   </p>
                 </div>
               );
             })}
           </div>
           <p className="text-xs text-slate-500 mt-3">
-            Awareness score: {enrichment.llmAwareness.summary.score}% — Agency mentioned in {enrichment.llmAwareness.summary.agencyMentionedIn}/{enrichment.llmAwareness.summary.totalChecked} LLMs
+            {(() => {
+              const sample = getAIVisibilitySample(enrichment.llmAwareness);
+              return sample.percent === null ? 'AI awareness: Not measured' : `Mentioned by ${sample.mentioned} of ${sample.checked} checked providers in this assessment.`;
+            })()}
           </p>
         </div>
       )}

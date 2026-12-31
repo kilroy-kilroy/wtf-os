@@ -25,6 +25,7 @@ interface ClientDocument {
   description: string | null;
   document_type: 'file' | 'link' | 'text';
   file_url: string | null;
+  storage_path: string | null;
   file_name: string | null;
   external_url: string | null;
   content_body: string | null;
@@ -704,7 +705,7 @@ export default function AdminClientsPage() {
                                       </div>
                                     </div>
                                     <div className="flex gap-2">
-                                      {doc.document_type === 'file' && doc.file_url && (
+                                      {doc.document_type === 'file' && (doc.file_url || doc.storage_path) && (
                                         <a href={`/api/client/documents/${doc.id}/file`} target="_blank" rel="noopener noreferrer"
                                           className="text-[10px] uppercase font-bold border border-[#333333] px-2 py-1 text-[#999999] hover:text-white hover:border-white transition-colors">
                                           View

@@ -9,6 +9,16 @@ describe('sanitizeDraft', () => {
     expect(sanitizeDraft(data, 'financials')).toEqual({ data, currentStep: 'financials' });
   });
 
+  it('keeps the typed P&L and team list', () => {
+    const data = {
+      company,
+      team: { members: [], direct_reports: 'Sam: dev' },
+      financials: { pnl_summary: 'Revenue 170k' },
+    };
+    expect(sanitizeDraft(data, 'review').data).toEqual(data);
+    expect(sanitizeDraft({ company, team: { members: [], direct_reports: 4 } }, 'team').data.team).toEqual({ members: [] });
+  });
+
   it('starts at the beginning for junk input', () => {
     for (const junk of [null, undefined, 'x', [], 4]) {
       expect(sanitizeDraft(junk, junk)).toEqual({ data: {}, currentStep: 'company' });

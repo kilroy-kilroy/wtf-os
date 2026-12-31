@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { createClient } from '@/lib/supabase-auth-server';
 import { onClientOnboarded } from '@/lib/loops';
+import { buildTextDocuments } from '@/lib/client-onboarding/documents';
 import type { OnboardingFormData } from '@/types/client';
 
 export async function POST(request: NextRequest) {
@@ -82,10 +83,12 @@ export async function POST(request: NextRequest) {
     }
 
     // 6. Financials
-    if (data.financials && Object.values(data.financials).some(v => v !== undefined)) {
+    // The typed P&L is saved as a document below, not as a client_financials column.
+    const { pnl_summary: _pnlSummary, ...financials } = data.financials ?? {};
+    if (Object.values(financials).some(v => v !== undefined)) {
       await supabase.from('client_financials').insert({
         company_id: companyId,
-        ...data.financials,
+        ...financials,
       });
     }
 
@@ -112,20 +115,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 10. Mark enrollment as complete, link company
+    // 10. Typed P&L and team list
+    const textDocuments = buildTextDocuments(enrollmentId, user.id, data);
+    let textDocumentsFailed = false;
+    if (textDocuments.length > 0) {
+      const { error: textError } = await supabase.from('client_documents').insert(textDocuments);
+      if (textError) {
+        textDocumentsFailed = true;
+        console.error('Failed to save typed onboarding documents:', textError);
+      }
+    }
+
+    // 11. Mark enrollment as complete, link company
     const { error: completeError } = await supabase
       .from('client_enrollments')
       .update({ onboarding_completed: true, company_id: companyId })
       .eq('id', enrollmentId);
 
-    // The autosaved draft has done its job. Keep it if the form is still open.
-    if (!completeError) {
+    // The autosaved draft has done its job. Keep it if the form is still open,
+    // or if it holds the only copy of the typed P&L or team list.
+    if (!completeError && !textDocumentsFailed) {
       const { error: draftError } = await supabase
         .from('client_onboarding_drafts')
         .delete()
         .eq('enrollment_id', enrollmentId);
       if (draftError) console.error('Failed to delete onboarding draft:', draftError);
-    } else {
+    } else if (completeError) {
       console.error('Failed to mark onboarding complete:', completeError);
     }
 

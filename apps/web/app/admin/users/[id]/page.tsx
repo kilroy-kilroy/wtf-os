@@ -74,6 +74,7 @@ interface DocumentData {
   title: string;
   document_type: string;
   file_url: string | null;
+  storage_path: string | null;
   external_url: string | null;
   category: string;
   created_at: string;
@@ -734,9 +735,9 @@ export default function AdminUserProfilePage() {
                               <span className="text-[10px] text-[#666]">{formatDate(doc.created_at)}</span>
                             </div>
                           </div>
-                          {(doc.file_url || doc.external_url) && (
+                          {(doc.file_url || doc.storage_path || doc.external_url) && (
                             <a
-                              href={doc.file_url ? `/api/client/documents/${doc.id}/file` : (doc.external_url || '#')}
+                              href={doc.file_url || doc.storage_path ? `/api/client/documents/${doc.id}/file` : (doc.external_url || '#')}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="text-[10px] uppercase font-bold border border-[#333] px-2 py-0.5 text-[#999] hover:text-[#00D4FF] hover:border-[#00D4FF] transition-colors shrink-0"

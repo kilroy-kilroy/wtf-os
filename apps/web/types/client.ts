@@ -111,6 +111,8 @@ export interface TeamMember {
 
 export interface TeamFormData {
   members: TeamMember[];
+  /** Typed alternative to uploading an org chart. */
+  direct_reports?: string;
 }
 
 export interface ServiceItem {
@@ -146,6 +148,8 @@ export interface FinancialsFormData {
   operating_costs?: number;
   target_revenue_goal?: number;
   target_profit_goal?: number;
+  /** Typed alternative to uploading a P&L. */
+  pnl_summary?: string;
 }
 
 export interface SalesProcessFormData {

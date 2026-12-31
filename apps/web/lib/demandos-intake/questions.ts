@@ -89,6 +89,7 @@ export const QUESTIONS: ReadonlyArray<Question> = [
 
   // team
   { key: 'team_org_chart_upload', section: 'team', type: 'upload', label: 'Upload org chart (PDF, image, or link)', uploadCategory: 'demandos-intake:org-chart' },
+  { key: 'team_direct_reports', section: 'team', type: 'long-text', label: 'Or list your direct reports and their responsibilities', help: 'One person per line: name, role and what they own. Contractors count.' },
   { key: 'team_primary_contact', section: 'team', type: 'long-text', required: true, label: 'Primary point of contact: name, role, email' },
   { key: 'team_decision_maker', section: 'team', type: 'long-text', label: 'Decision maker if different from primary contact' },
   { key: 'team_approvers', section: 'team', type: 'long-text', label: 'Who approves copy? Who approves budget?' },

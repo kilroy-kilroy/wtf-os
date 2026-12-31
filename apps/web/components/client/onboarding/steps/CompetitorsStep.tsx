@@ -3,15 +3,19 @@
 import { useState } from 'react';
 import type { CompetitorsFormData } from '@/types/client';
 import FormNavigation from '../FormNavigation';
+import { useReportChange } from '../useReportChange';
 
 interface Props {
   initialData?: CompetitorsFormData;
+  onChange: (data: CompetitorsFormData) => void;
   onNext: (data: CompetitorsFormData) => void;
   onBack: () => void;
 }
 
-export default function CompetitorsStep({ initialData, onNext, onBack }: Props) {
+export default function CompetitorsStep({ initialData, onChange, onNext, onBack }: Props) {
   const [competitors, setCompetitors] = useState(initialData?.competitors || []);
+
+  useReportChange(competitors, (competitors) => onChange({ competitors }));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

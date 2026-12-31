@@ -3,15 +3,19 @@
 import { useState } from 'react';
 import type { FinancialsFormData } from '@/types/client';
 import FormNavigation from '../FormNavigation';
+import { useReportChange } from '../useReportChange';
 
 interface Props {
   initialData?: FinancialsFormData;
+  onChange: (data: FinancialsFormData) => void;
   onNext: (data: FinancialsFormData) => void;
   onBack: () => void;
 }
 
-export default function FinancialsStep({ initialData, onNext, onBack }: Props) {
+export default function FinancialsStep({ initialData, onChange, onNext, onBack }: Props) {
   const [formData, setFormData] = useState<FinancialsFormData>(initialData || {});
+
+  useReportChange(formData, onChange);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

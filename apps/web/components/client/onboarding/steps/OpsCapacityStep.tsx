@@ -3,15 +3,19 @@
 import { useState } from 'react';
 import type { OpsCapacityFormData } from '@/types/client';
 import FormNavigation from '../FormNavigation';
+import { useReportChange } from '../useReportChange';
 
 interface Props {
   initialData?: OpsCapacityFormData;
+  onChange: (data: OpsCapacityFormData) => void;
   onNext: (data: OpsCapacityFormData) => void;
   onBack: () => void;
 }
 
-export default function OpsCapacityStep({ initialData, onNext, onBack }: Props) {
+export default function OpsCapacityStep({ initialData, onChange, onNext, onBack }: Props) {
   const [formData, setFormData] = useState<OpsCapacityFormData>(initialData || {});
+
+  useReportChange(formData, onChange);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

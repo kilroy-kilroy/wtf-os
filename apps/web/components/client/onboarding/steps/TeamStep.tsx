@@ -3,9 +3,11 @@
 import { useState } from 'react';
 import type { TeamFormData } from '@/types/client';
 import FormNavigation from '../FormNavigation';
+import { useReportChange } from '../useReportChange';
 
 interface Props {
   initialData?: TeamFormData;
+  onChange: (data: TeamFormData) => void;
   onNext: (data: TeamFormData) => void;
   onBack: () => void;
 }
@@ -16,8 +18,10 @@ const ROLE_OPTIONS = [
   'Social Media Manager', 'Other'
 ];
 
-export default function TeamStep({ initialData, onNext, onBack }: Props) {
+export default function TeamStep({ initialData, onChange, onNext, onBack }: Props) {
   const [members, setMembers] = useState(initialData?.members || []);
+
+  useReportChange(members, (members) => onChange({ members }));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

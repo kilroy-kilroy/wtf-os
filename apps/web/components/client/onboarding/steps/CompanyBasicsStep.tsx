@@ -3,17 +3,21 @@
 import { useState } from 'react';
 import type { CompanyBasicsFormData } from '@/types/client';
 import FormNavigation from '../FormNavigation';
+import { useReportChange } from '../useReportChange';
 
 interface Props {
   initialData?: CompanyBasicsFormData;
+  onChange: (data: CompanyBasicsFormData) => void;
   onNext: (data: CompanyBasicsFormData) => void;
   onBack: () => void;
 }
 
-export default function CompanyBasicsStep({ initialData, onNext, onBack }: Props) {
+export default function CompanyBasicsStep({ initialData, onChange, onNext, onBack }: Props) {
   const [formData, setFormData] = useState<CompanyBasicsFormData>(
     initialData || { company_name: '' }
   );
+
+  useReportChange(formData, onChange);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

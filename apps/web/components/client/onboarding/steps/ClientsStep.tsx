@@ -3,15 +3,19 @@
 import { useState } from 'react';
 import type { ClientsFormData } from '@/types/client';
 import FormNavigation from '../FormNavigation';
+import { useReportChange } from '../useReportChange';
 
 interface Props {
   initialData?: ClientsFormData;
+  onChange: (data: ClientsFormData) => void;
   onNext: (data: ClientsFormData) => void;
   onBack: () => void;
 }
 
-export default function ClientsStep({ initialData, onNext, onBack }: Props) {
+export default function ClientsStep({ initialData, onChange, onNext, onBack }: Props) {
   const [clients, setClients] = useState(initialData?.clients || []);
+
+  useReportChange(clients, (clients) => onChange({ clients }));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

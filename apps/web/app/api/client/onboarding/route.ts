@@ -113,10 +113,21 @@ export async function POST(request: NextRequest) {
     }
 
     // 10. Mark enrollment as complete, link company
-    await supabase
+    const { error: completeError } = await supabase
       .from('client_enrollments')
       .update({ onboarding_completed: true, company_id: companyId })
       .eq('id', enrollmentId);
+
+    // The autosaved draft has done its job. Keep it if the form is still open.
+    if (!completeError) {
+      const { error: draftError } = await supabase
+        .from('client_onboarding_drafts')
+        .delete()
+        .eq('enrollment_id', enrollmentId);
+      if (draftError) console.error('Failed to delete onboarding draft:', draftError);
+    } else {
+      console.error('Failed to mark onboarding complete:', completeError);
+    }
 
     // Send welcome-to-dashboard email
     if (user) {

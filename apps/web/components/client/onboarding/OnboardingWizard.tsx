@@ -1,8 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CLIENT_ONBOARDING_STEPS, type OnboardingFormData } from '@/types/client';
+import type { OnboardingDraft } from '@/lib/client-onboarding/draft';
+import { createDraftSaver, type SaveStatus } from '@/lib/client-onboarding/draft-saver';
 import ProgressBar from './ProgressBar';
 import CompanyBasicsStep from './steps/CompanyBasicsStep';
 import LeadershipStep from './steps/LeadershipStep';
@@ -17,13 +19,71 @@ import ReviewStep from './steps/ReviewStep';
 
 interface OnboardingWizardProps {
   enrollmentId: string;
+  initialDraft: OnboardingDraft | null;
+  autosave: boolean;
 }
 
-export default function OnboardingWizard({ enrollmentId }: OnboardingWizardProps) {
-  const [currentStep, setCurrentStep] = useState(0);
-  const [formData, setFormData] = useState<Partial<OnboardingFormData>>({});
+const SAVE_LABELS: Record<SaveStatus, string> = {
+  idle: 'Your answers save automatically as you go.',
+  saving: 'Saving…',
+  saved: 'All changes saved. You can leave and come back anytime.',
+  error: 'Not saved yet. Retrying… Please keep this page open.',
+};
+
+export default function OnboardingWizard({ enrollmentId, initialDraft, autosave }: OnboardingWizardProps) {
+  const [currentStep, setCurrentStep] = useState(() =>
+    Math.max(0, CLIENT_ONBOARDING_STEPS.findIndex((s) => s.id === initialDraft?.currentStep))
+  );
+  const [formData, setFormData] = useState<Partial<OnboardingFormData>>(initialDraft?.data ?? {});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const router = useRouter();
+
+  const [saver] = useState(() =>
+    createDraftSaver<OnboardingDraft>({
+      onStatus: setSaveStatus,
+      save: async (draft, { keepalive }) => {
+        const body = JSON.stringify({ enrollmentId, ...draft });
+        const response = await fetch('/api/client/onboarding/draft', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body,
+          // Browsers reject keepalive requests over 64KB.
+          keepalive: keepalive && body.length < 60_000,
+        });
+        if (!response.ok) throw new Error(`Draft save failed (${response.status})`);
+      },
+    })
+  );
+
+  // Save after every edit or step change, but not for the draft we just loaded.
+  const lastDraft = useRef({ formData, currentStep });
+  useEffect(() => {
+    if (!autosave) return;
+    if (lastDraft.current.formData === formData && lastDraft.current.currentStep === currentStep) return;
+    lastDraft.current = { formData, currentStep };
+    saver.update({ data: formData, currentStep: CLIENT_ONBOARDING_STEPS[currentStep].id });
+  }, [autosave, saver, formData, currentStep]);
+
+  // Don't lose the last few keystrokes when the tab is closed or backgrounded.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') void saver.flush();
+    };
+    const onPageHide = () => void saver.flush();
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onPageHide);
+      void saver.flush();
+    };
+  }, [saver]);
+
+  const handleChange = (stepData: any) => {
+    const stepId = CLIENT_ONBOARDING_STEPS[currentStep].id;
+    setFormData((prev) => ({ ...prev, [stepId]: stepData }));
+  };
 
   const handleNext = (stepData: any) => {
     const stepId = CLIENT_ONBOARDING_STEPS[currentStep].id;
@@ -44,6 +104,7 @@ export default function OnboardingWizard({ enrollmentId }: OnboardingWizardProps
 
   const handleSubmit = async (finalData: OnboardingFormData) => {
     setIsSubmitting(true);
+    saver.stop();
     try {
       const response = await fetch('/api/client/onboarding', {
         method: 'POST',
@@ -55,9 +116,11 @@ export default function OnboardingWizard({ enrollmentId }: OnboardingWizardProps
         router.push('/client/set-password');
       } else {
         const error = await response.json();
+        saver.resume();
         alert(`Error: ${error.message || 'Failed to submit onboarding data'}`);
       }
     } catch (error) {
+      saver.resume();
       console.error('Submission error:', error);
       alert('Failed to submit. Please try again.');
     } finally {
@@ -71,23 +134,23 @@ export default function OnboardingWizard({ enrollmentId }: OnboardingWizardProps
 
     switch (stepId) {
       case 'company':
-        return <CompanyBasicsStep initialData={stepData as any} onNext={handleNext} onBack={handleBack} />;
+        return <CompanyBasicsStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} />;
       case 'leadership':
-        return <LeadershipStep initialData={stepData as any} onNext={handleNext} onBack={handleBack} />;
+        return <LeadershipStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} />;
       case 'team':
-        return <TeamStep initialData={stepData as any} onNext={handleNext} onBack={handleBack} />;
+        return <TeamStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} />;
       case 'services':
-        return <ServicesStep initialData={stepData as any} onNext={handleNext} onBack={handleBack} />;
+        return <ServicesStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} />;
       case 'clients':
-        return <ClientsStep initialData={stepData as any} onNext={handleNext} onBack={handleBack} />;
+        return <ClientsStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} />;
       case 'financials':
-        return <FinancialsStep initialData={stepData as any} onNext={handleNext} onBack={handleBack} />;
+        return <FinancialsStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} />;
       case 'sales':
-        return <SalesProcessStep initialData={stepData as any} onNext={handleNext} onBack={handleBack} />;
+        return <SalesProcessStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} />;
       case 'ops':
-        return <OpsCapacityStep initialData={stepData as any} onNext={handleNext} onBack={handleBack} />;
+        return <OpsCapacityStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} />;
       case 'competitors':
-        return <CompetitorsStep initialData={stepData as any} onNext={handleNext} onBack={handleBack} />;
+        return <CompetitorsStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} />;
       case 'review':
         return <ReviewStep data={formData as OnboardingFormData} onSubmit={handleSubmit} onBack={handleBack} isSubmitting={isSubmitting} />;
       default:
@@ -111,6 +174,15 @@ export default function OnboardingWizard({ enrollmentId }: OnboardingWizardProps
         </div>
 
         <ProgressBar steps={CLIENT_ONBOARDING_STEPS} currentStep={currentStep} />
+
+        {autosave && (
+          <p
+            role="status"
+            className={`mt-2 text-center text-xs ${saveStatus === 'error' ? 'text-[#FFDE59]' : 'text-[#666666]'}`}
+          >
+            {SAVE_LABELS[saveStatus]}
+          </p>
+        )}
 
         <div className="mt-8 bg-[#1A1A1A] border border-[#333333] p-8">
           {renderStep()}

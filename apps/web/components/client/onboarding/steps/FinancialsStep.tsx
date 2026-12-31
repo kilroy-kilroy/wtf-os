@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import type { FinancialsFormData } from '@/types/client';
 import FormNavigation from '../FormNavigation';
+import DocumentUploadSlot, { type ExistingDoc } from '@/components/client/DocumentUploadSlot';
+import { PNL_CATEGORY } from '@/lib/client-onboarding/documents';
 import { useReportChange } from '../useReportChange';
 
 interface Props {
@@ -10,9 +12,11 @@ interface Props {
   onChange: (data: FinancialsFormData) => void;
   onNext: (data: FinancialsFormData) => void;
   onBack: () => void;
+  documents: ExistingDoc[];
+  onDocumentsChange: (docs: ExistingDoc[]) => void;
 }
 
-export default function FinancialsStep({ initialData, onChange, onNext, onBack }: Props) {
+export default function FinancialsStep({ initialData, onChange, onNext, onBack, documents, onDocumentsChange }: Props) {
   const [formData, setFormData] = useState<FinancialsFormData>(initialData || {});
 
   useReportChange(formData, onChange);
@@ -34,9 +38,27 @@ export default function FinancialsStep({ initialData, onChange, onNext, onBack }
   return (
     <form onSubmit={handleSubmit}>
       <h2 className="text-2xl font-anton uppercase text-[#E51B23] mb-2">Financials</h2>
-      <p className="text-[#666666] text-sm mb-6">All fields optional. Helps calculate profitability metrics.</p>
+      <p className="text-[#666666] text-sm mb-6">Rough numbers are fine. Your P&L is the most useful thing on this page.</p>
 
       <div className="space-y-6">
+        <div className="space-y-4 border-b border-[#333333] pb-6">
+          <h3 className="font-bold text-white">Profit & Loss (P&L)</h3>
+          <DocumentUploadSlot
+            category={PNL_CATEGORY}
+            label="Upload your P&L for last year or year to date"
+            helpText="A PDF, spreadsheet or screenshot from your bookkeeping software works."
+            existing={documents}
+            onChange={onDocumentsChange}
+          />
+          <div>
+            <label htmlFor="pnl_summary" className="block text-[11px] tracking-[2px] text-[#666666] mb-1 uppercase">Or type it here</label>
+            <textarea id="pnl_summary" rows={5} value={formData.pnl_summary || ''}
+              onChange={(e) => setFormData(prev => ({ ...prev, pnl_summary: e.target.value || undefined }))}
+              placeholder={'Revenue:\nContractors and payroll:\nSoftware and other costs:\nWhat you paid yourself:\nProfit:'}
+              className="w-full bg-black border border-[#333333] text-white px-3 py-2 focus:border-[#E51B23] focus:outline-none" />
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-[11px] tracking-[2px] text-[#666666] mb-1 uppercase">Monthly Revenue ($)</label>

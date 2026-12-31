@@ -144,7 +144,7 @@ export async function GET(
     if (enrollmentIds.length > 0) {
       const { data: docs } = await (supabase as any)
         .from('client_documents')
-        .select('id, enrollment_id, title, document_type, file_url, external_url, category, created_at')
+        .select('id, enrollment_id, title, document_type, file_url, storage_path, external_url, category, created_at')
         .in('enrollment_id', enrollmentIds)
         .order('created_at', { ascending: false });
       documents = docs || [];

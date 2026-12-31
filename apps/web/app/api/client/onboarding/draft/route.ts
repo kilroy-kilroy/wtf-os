@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-auth-server';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { sanitizeDraft } from '@/lib/client-onboarding/draft';
+import { ONBOARDING_DOC_PREFIX } from '@/lib/client-onboarding/documents';
 
 const MAX_DRAFT_CHARS = 500_000;
 
@@ -37,6 +38,16 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: resolved.error }, { status: resolved.status });
   }
 
+  // Files are saved the moment they're uploaded, so load them with or without a draft.
+  const { data: documents, error: documentsError } = await resolved.admin
+    .from('client_documents')
+    .select('id, category, title, file_name, storage_path, mime_type, size_bytes, uploaded_at')
+    .eq('enrollment_id', resolved.enrollment.id)
+    .eq('document_type', 'file')
+    .like('category', `${ONBOARDING_DOC_PREFIX}%`)
+    .order('uploaded_at', { ascending: false });
+  if (documentsError) console.error('Onboarding documents load error:', documentsError);
+
   const { data, error } = await resolved.admin
     .from('client_onboarding_drafts')
     .select('data, current_step')
@@ -45,7 +56,7 @@ export async function GET(request: NextRequest) {
 
   if (error && MISSING_TABLE_CODES.includes(error.code)) {
     console.error('client_onboarding_drafts is missing; onboarding autosave is off');
-    return NextResponse.json({ draft: null, autosave: false });
+    return NextResponse.json({ draft: null, autosave: false, documents: documents ?? [] });
   }
   if (error) {
     console.error('Onboarding draft load error:', error);
@@ -55,6 +66,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     draft: data ? sanitizeDraft(data.data, data.current_step) : null,
     autosave: true,
+    documents: documents ?? [],
   });
 }
 

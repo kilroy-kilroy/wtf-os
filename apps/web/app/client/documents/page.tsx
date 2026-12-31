@@ -12,6 +12,7 @@ interface ClientDocument {
   description: string | null;
   document_type: 'file' | 'link' | 'text' | 'html';
   file_url: string | null;
+  storage_path: string | null;
   file_name: string | null;
   external_url: string | null;
   content_body: string | null;
@@ -29,6 +30,8 @@ const CATEGORY_LABELS: Record<string, string> = {
   resource: 'Resource',
   session: 'Session',
   other: 'Other',
+  'onboarding:pnl': 'P&L',
+  'onboarding:org-chart': 'Org Chart',
 };
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -94,7 +97,7 @@ export default function ClientDocumentsPage() {
       fetch(`/api/client/documents/${doc.id}/view`, { method: 'POST' });
     } else if (doc.document_type === 'link' && doc.external_url) {
       window.open(doc.external_url, '_blank');
-    } else if (doc.document_type === 'file' && doc.file_url) {
+    } else if (doc.document_type === 'file' && (doc.file_url || doc.storage_path)) {
       // Permanent, login-gated link — resolves to a short-lived signed URL server-side.
       window.open(`/api/client/documents/${doc.id}/file`, '_blank');
     }

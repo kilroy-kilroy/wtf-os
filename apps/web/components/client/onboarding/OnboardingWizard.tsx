@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { CLIENT_ONBOARDING_STEPS, type OnboardingFormData } from '@/types/client';
 import type { OnboardingDraft } from '@/lib/client-onboarding/draft';
 import { createDraftSaver, type SaveStatus } from '@/lib/client-onboarding/draft-saver';
+import { ORG_CHART_CATEGORY, PNL_CATEGORY } from '@/lib/client-onboarding/documents';
+import type { ExistingDoc } from '@/components/client/DocumentUploadSlot';
 import ProgressBar from './ProgressBar';
 import CompanyBasicsStep from './steps/CompanyBasicsStep';
 import LeadershipStep from './steps/LeadershipStep';
@@ -20,6 +22,7 @@ import ReviewStep from './steps/ReviewStep';
 interface OnboardingWizardProps {
   enrollmentId: string;
   initialDraft: OnboardingDraft | null;
+  initialDocuments: ExistingDoc[];
   autosave: boolean;
 }
 
@@ -30,11 +33,12 @@ const SAVE_LABELS: Record<SaveStatus, string> = {
   error: 'Not saved yet. Retrying… Please keep this page open.',
 };
 
-export default function OnboardingWizard({ enrollmentId, initialDraft, autosave }: OnboardingWizardProps) {
+export default function OnboardingWizard({ enrollmentId, initialDraft, initialDocuments, autosave }: OnboardingWizardProps) {
   const [currentStep, setCurrentStep] = useState(() =>
     Math.max(0, CLIENT_ONBOARDING_STEPS.findIndex((s) => s.id === initialDraft?.currentStep))
   );
   const [formData, setFormData] = useState<Partial<OnboardingFormData>>(initialDraft?.data ?? {});
+  const [documents, setDocuments] = useState<ExistingDoc[]>(initialDocuments);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const router = useRouter();
@@ -84,6 +88,11 @@ export default function OnboardingWizard({ enrollmentId, initialDraft, autosave 
     const stepId = CLIENT_ONBOARDING_STEPS[currentStep].id;
     setFormData((prev) => ({ ...prev, [stepId]: stepData }));
   };
+
+  // Uploads save on their own. This keeps the list right when a step is reopened.
+  const docsFor = (category: string) => documents.filter((d) => d.category === category);
+  const updateDocs = (category: string) => (next: ExistingDoc[]) =>
+    setDocuments((prev) => [...prev.filter((d) => d.category !== category), ...next]);
 
   const handleNext = (stepData: any) => {
     const stepId = CLIENT_ONBOARDING_STEPS[currentStep].id;
@@ -138,13 +147,13 @@ export default function OnboardingWizard({ enrollmentId, initialDraft, autosave 
       case 'leadership':
         return <LeadershipStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} />;
       case 'team':
-        return <TeamStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} />;
+        return <TeamStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} documents={docsFor(ORG_CHART_CATEGORY)} onDocumentsChange={updateDocs(ORG_CHART_CATEGORY)} />;
       case 'services':
         return <ServicesStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} />;
       case 'clients':
         return <ClientsStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} />;
       case 'financials':
-        return <FinancialsStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} />;
+        return <FinancialsStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} documents={docsFor(PNL_CATEGORY)} onDocumentsChange={updateDocs(PNL_CATEGORY)} />;
       case 'sales':
         return <SalesProcessStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} />;
       case 'ops':
@@ -152,7 +161,7 @@ export default function OnboardingWizard({ enrollmentId, initialDraft, autosave 
       case 'competitors':
         return <CompetitorsStep initialData={stepData as any} onChange={handleChange} onNext={handleNext} onBack={handleBack} />;
       case 'review':
-        return <ReviewStep data={formData as OnboardingFormData} onSubmit={handleSubmit} onBack={handleBack} isSubmitting={isSubmitting} />;
+        return <ReviewStep data={formData as OnboardingFormData} documents={documents} onSubmit={handleSubmit} onBack={handleBack} isSubmitting={isSubmitting} />;
       default:
         return null;
     }

@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import type { TeamFormData } from '@/types/client';
 import FormNavigation from '../FormNavigation';
+import DocumentUploadSlot, { type ExistingDoc } from '@/components/client/DocumentUploadSlot';
+import { ORG_CHART_CATEGORY } from '@/lib/client-onboarding/documents';
 import { useReportChange } from '../useReportChange';
 
 interface Props {
@@ -10,6 +12,8 @@ interface Props {
   onChange: (data: TeamFormData) => void;
   onNext: (data: TeamFormData) => void;
   onBack: () => void;
+  documents: ExistingDoc[];
+  onDocumentsChange: (docs: ExistingDoc[]) => void;
 }
 
 const ROLE_OPTIONS = [
@@ -18,14 +22,16 @@ const ROLE_OPTIONS = [
   'Social Media Manager', 'Other'
 ];
 
-export default function TeamStep({ initialData, onChange, onNext, onBack }: Props) {
-  const [members, setMembers] = useState(initialData?.members || []);
+export default function TeamStep({ initialData, onChange, onNext, onBack, documents, onDocumentsChange }: Props) {
+  const [formData, setFormData] = useState<TeamFormData>(initialData || { members: [] });
+  const { members } = formData;
+  const setMembers = (members: TeamFormData['members']) => setFormData(prev => ({ ...prev, members }));
 
-  useReportChange(members, (members) => onChange({ members }));
+  useReportChange(formData, onChange);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onNext({ members: members.filter(m => m.name.trim() !== '') });
+    onNext({ ...formData, members: members.filter(m => m.name.trim() !== '') });
   };
 
   const addMember = () => setMembers([...members, { name: '', role: 'Other' }]);
@@ -39,7 +45,25 @@ export default function TeamStep({ initialData, onChange, onNext, onBack }: Prop
   return (
     <form onSubmit={handleSubmit}>
       <h2 className="text-2xl font-anton uppercase text-[#E51B23] mb-2">Team Members</h2>
-      <p className="text-[#666666] text-sm mb-6">Add your team members. You can skip this and add them later.</p>
+      <p className="text-[#666666] text-sm mb-6">Contractors count. If it's just you, say so and tell us what you handle.</p>
+
+      <div className="space-y-4 border-b border-[#333333] pb-6 mb-6">
+        <h3 className="font-bold text-white">Org Chart</h3>
+        <DocumentUploadSlot
+          category={ORG_CHART_CATEGORY}
+          label="Upload your org chart"
+          helpText="A PDF, slide, spreadsheet or photo of a whiteboard works."
+          existing={documents}
+          onChange={onDocumentsChange}
+        />
+        <div>
+          <label htmlFor="direct_reports" className="block text-[11px] tracking-[2px] text-[#666666] mb-1 uppercase">Or list your direct reports and their responsibilities</label>
+          <textarea id="direct_reports" rows={5} value={formData.direct_reports || ''}
+            onChange={(e) => setFormData(prev => ({ ...prev, direct_reports: e.target.value || undefined }))}
+            placeholder={'e.g. Sam, project manager: runs client calls and timelines\nJo, contract developer: builds and maintains sites'}
+            className="w-full bg-black border border-[#333333] text-white px-3 py-2 focus:border-[#E51B23] focus:outline-none" />
+        </div>
+      </div>
 
       <div className="space-y-4">
         {members.map((member, index) => (

@@ -1,28 +1,39 @@
 'use client';
 
 import type { OnboardingFormData } from '@/types/client';
+import { ORG_CHART_CATEGORY, PNL_CATEGORY } from '@/lib/client-onboarding/documents';
+import type { ExistingDoc } from '@/components/client/DocumentUploadSlot';
 import FormNavigation from '../FormNavigation';
 
 interface Props {
   data: OnboardingFormData;
+  documents: ExistingDoc[];
   onSubmit: (data: OnboardingFormData) => void;
   onBack: () => void;
   isSubmitting: boolean;
 }
 
-export default function ReviewStep({ data, onSubmit, onBack, isSubmitting }: Props) {
+export default function ReviewStep({ data, documents, onSubmit, onBack, isSubmitting }: Props) {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSubmit(data);
+  };
+
+  const uploadedOrTyped = (category: string, typed?: string) => {
+    const files = documents.filter((d) => d.category === category).length;
+    if (files > 0) return `${files} ${files === 1 ? 'file' : 'files'} uploaded`;
+    return typed?.trim() ? 'Typed in' : 'Not provided';
   };
 
   const sections = [
     { title: 'Company', value: data.company?.company_name || 'Not provided' },
     { title: 'Leadership', value: `${data.leadership?.contacts?.length || 0} contacts` },
     { title: 'Team', value: `${data.team?.members?.length || 0} members` },
+    { title: 'Org Chart', value: uploadedOrTyped(ORG_CHART_CATEGORY, data.team?.direct_reports) },
     { title: 'Services', value: `${data.services?.services?.length || 0} services` },
     { title: 'Clients', value: `${data.clients?.clients?.length || 0} clients` },
     { title: 'Financials', value: data.financials?.revenue ? `$${data.financials.revenue.toLocaleString()}/mo revenue` : 'Not provided' },
+    { title: 'P&L', value: uploadedOrTyped(PNL_CATEGORY, data.financials?.pnl_summary) },
     { title: 'Sales', value: data.sales?.monthly_lead_volume ? `${data.sales.monthly_lead_volume} leads/mo` : 'Not provided' },
     { title: 'Ops', value: data.ops?.hours_available_per_week ? `${data.ops.hours_available_per_week} hrs/week available` : 'Not provided' },
     { title: 'Competitors', value: `${data.competitors?.competitors?.length || 0} competitors` },

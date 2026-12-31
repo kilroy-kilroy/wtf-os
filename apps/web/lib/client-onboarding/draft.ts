@@ -16,6 +16,11 @@ const LIST_KEYS: Record<string, string> = {
   competitors: 'competitors',
 };
 
+// Free-text answers that sit beside a step's list.
+const TEXT_KEYS: Record<string, string> = {
+  team: 'direct_reports',
+};
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -36,7 +41,12 @@ export function sanitizeDraft(data: unknown, currentStep: unknown): OnboardingDr
     if (listKey) {
       const list = section[listKey];
       if (!Array.isArray(list)) continue;
-      clean[id] = { [listKey]: list.filter(isObject) };
+      const textKey = TEXT_KEYS[id];
+      const text = textKey ? section[textKey] : undefined;
+      clean[id] = {
+        [listKey]: list.filter(isObject),
+        ...(typeof text === 'string' ? { [textKey]: text } : {}),
+      };
     } else {
       clean[id] = section;
     }

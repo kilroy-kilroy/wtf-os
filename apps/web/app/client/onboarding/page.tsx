@@ -5,11 +5,13 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase-browser';
 import OnboardingWizard from '@/components/client/onboarding/OnboardingWizard';
 import type { OnboardingDraft } from '@/lib/client-onboarding/draft';
+import type { ExistingDoc } from '@/components/client/DocumentUploadSlot';
 
 export default function ClientOnboardingPage() {
   const [enrollmentId, setEnrollmentId] = useState<string | null>(null);
   const [draft, setDraft] = useState<OnboardingDraft | null>(null);
   const [autosave, setAutosave] = useState(false);
+  const [documents, setDocuments] = useState<ExistingDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const router = useRouter();
@@ -55,6 +57,7 @@ export default function ClientOnboardingPage() {
         const saved = await res.json();
         setDraft(saved.draft);
         setAutosave(saved.autosave);
+        setDocuments(saved.documents ?? []);
       } catch (error) {
         console.error(error);
         setLoadFailed(true);
@@ -91,5 +94,5 @@ export default function ClientOnboardingPage() {
     );
   }
 
-  return <OnboardingWizard enrollmentId={enrollmentId} initialDraft={draft} autosave={autosave} />;
+  return <OnboardingWizard enrollmentId={enrollmentId} initialDraft={draft} initialDocuments={documents} autosave={autosave} />;
 }

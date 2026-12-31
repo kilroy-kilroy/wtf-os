@@ -4,10 +4,14 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase-browser';
 import OnboardingWizard from '@/components/client/onboarding/OnboardingWizard';
+import type { OnboardingDraft } from '@/lib/client-onboarding/draft';
 
 export default function ClientOnboardingPage() {
   const [enrollmentId, setEnrollmentId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<OnboardingDraft | null>(null);
+  const [autosave, setAutosave] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const router = useRouter();
   const supabase = createClient();
 
@@ -44,12 +48,40 @@ export default function ClientOnboardingPage() {
         return;
       }
 
+      // Never fall back to a blank form here: autosave would overwrite the real draft.
+      try {
+        const res = await fetch(`/api/client/onboarding/draft?enrollmentId=${enrollment.id}`);
+        if (!res.ok) throw new Error(`Draft load failed (${res.status})`);
+        const saved = await res.json();
+        setDraft(saved.draft);
+        setAutosave(saved.autosave);
+      } catch (error) {
+        console.error(error);
+        setLoadFailed(true);
+        return;
+      }
+
       setEnrollmentId(enrollment.id);
       setLoading(false);
     }
 
     checkEnrollment();
   }, [router, supabase]);
+
+  if (loadFailed) {
+    return (
+      <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center gap-4 px-4 text-center">
+        <p>We couldn&apos;t load your saved answers. They haven&apos;t been changed.</p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="px-6 py-2 text-sm font-bold text-white bg-[#E51B23] hover:bg-[#FFDE59] hover:text-black transition-all font-anton tracking-wider uppercase"
+        >
+          Try Again
+        </button>
+      </div>
+    );
+  }
 
   if (loading || !enrollmentId) {
     return (
@@ -59,5 +91,5 @@ export default function ClientOnboardingPage() {
     );
   }
 
-  return <OnboardingWizard enrollmentId={enrollmentId} />;
+  return <OnboardingWizard enrollmentId={enrollmentId} initialDraft={draft} autosave={autosave} />;
 }

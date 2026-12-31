@@ -3,19 +3,23 @@
 import { useState } from 'react';
 import type { LeadershipFormData } from '@/types/client';
 import FormNavigation from '../FormNavigation';
+import { useReportChange } from '../useReportChange';
 
 interface Props {
   initialData?: LeadershipFormData;
+  onChange: (data: LeadershipFormData) => void;
   onNext: (data: LeadershipFormData) => void;
   onBack: () => void;
 }
 
 const ROLE_OPTIONS = ['CEO', 'Founder', 'Co-Founder', 'CRO', 'COO', 'CMO', 'Partner', 'VP Sales', 'VP Operations', 'Other'];
 
-export default function LeadershipStep({ initialData, onNext, onBack }: Props) {
+export default function LeadershipStep({ initialData, onChange, onNext, onBack }: Props) {
   const [contacts, setContacts] = useState(
     initialData?.contacts || [{ full_name: '', role: 'CEO', email: '', linkedin_url: '', is_decision_maker: true }]
   );
+
+  useReportChange(contacts, (contacts) => onChange({ contacts }));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

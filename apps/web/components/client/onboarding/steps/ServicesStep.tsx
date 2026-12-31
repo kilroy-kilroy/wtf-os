@@ -3,19 +3,23 @@
 import { useState } from 'react';
 import type { ServicesFormData } from '@/types/client';
 import FormNavigation from '../FormNavigation';
+import { useReportChange } from '../useReportChange';
 
 interface Props {
   initialData?: ServicesFormData;
+  onChange: (data: ServicesFormData) => void;
   onNext: (data: ServicesFormData) => void;
   onBack: () => void;
 }
 
 const DELIVERY_MODELS = ['Retainer', 'Project', 'Hybrid', 'Performance', 'Other'];
 
-export default function ServicesStep({ initialData, onNext, onBack }: Props) {
+export default function ServicesStep({ initialData, onChange, onNext, onBack }: Props) {
   const [services, setServices] = useState(
     initialData?.services || [{ service_name: '', description: '', price_range: '', delivery_model: 'Retainer', delivery_constraints: '' }]
   );
+
+  useReportChange(services, (services) => onChange({ services }));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

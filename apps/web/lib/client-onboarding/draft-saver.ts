@@ -1,21 +1,32 @@
-export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error' | 'conflict';
+
+export class DraftConflict extends Error {}
 
 interface Options<T> {
-  save: (draft: T, opts: { keepalive: boolean }) => Promise<void>;
+  save: (draft: T, opts: { keepalive: boolean; seq: number }) => Promise<void>;
   onStatus?: (status: SaveStatus) => void;
   delayMs?: number;
   retryMs?: number;
 }
 
 /**
- * Debounced autosave. Saves run one at a time, so an older draft can't land on
- * top of a newer one, and a failed save is retried until it goes through.
+ * Normal writes are serialized. A keepalive can overlap them, so assign
+ * sequence numbers on edit (not dispatch) and reuse them for retries.
  */
 export function createDraftSaver<T>({ save, onStatus, delayMs = 800, retryMs = 5000 }: Options<T>) {
-  let pending: { draft: T } | null = null;
+  let seq = 0;
+  let conflicted = false;
+  let pending: { draft: T; seq: number } | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let inFlight = false;
   let stopped = false;
+
+  function conflict() {
+    conflicted = true;
+    if (timer) clearTimeout(timer);
+    timer = null;
+    onStatus?.('conflict');
+  }
 
   function schedule(ms: number) {
     if (timer) clearTimeout(timer);
@@ -26,7 +37,7 @@ export function createDraftSaver<T>({ save, onStatus, delayMs = 800, retryMs = 5
     if (timer) clearTimeout(timer);
     timer = null;
     // An in-flight save picks up whatever is pending when it finishes.
-    if (stopped || !pending || inFlight) return;
+    if (conflicted || stopped || !pending || inFlight) return;
 
     const current = pending;
     pending = null;
@@ -34,13 +45,14 @@ export function createDraftSaver<T>({ save, onStatus, delayMs = 800, retryMs = 5
     onStatus?.('saving');
     let ok = true;
     try {
-      await save(current.draft, { keepalive: false });
-    } catch {
+      await save(current.draft, { keepalive: false, seq: current.seq });
+    } catch (error) {
+      if (error instanceof DraftConflict) conflict();
       ok = false;
     }
     inFlight = false;
     if (!ok) pending = pending ?? current;
-    if (stopped) return;
+    if (stopped || conflicted) return;
 
     if (!ok) {
       onStatus?.('error');
@@ -54,7 +66,8 @@ export function createDraftSaver<T>({ save, onStatus, delayMs = 800, retryMs = 5
 
   return {
     update(draft: T) {
-      pending = { draft };
+      if (conflicted) return;
+      pending = { draft, seq: ++seq };
       if (stopped) return;
       // Right away, so the page never says "saved" about an edit still waiting.
       onStatus?.('saving');
@@ -63,11 +76,15 @@ export function createDraftSaver<T>({ save, onStatus, delayMs = 800, retryMs = 5
     /**
      * The tab is being hidden or closed: send unsaved work now, even if a save is
      * running. It stays pending, so if the page survives the normal save repeats
-     * it and the newest draft always ends up last.
+     * it. The server ignores older writes and duplicates.
      */
     async flush() {
-      if (stopped || !pending) return;
-      await save(pending.draft, { keepalive: true }).catch(() => {});
+      if (conflicted || stopped || !pending) return;
+      try {
+        await save(pending.draft, { keepalive: true, seq: pending.seq });
+      } catch (error) {
+        if (error instanceof DraftConflict) conflict();
+      }
     },
     /** Pause saving while the form is submitted. */
     stop() {
@@ -78,7 +95,7 @@ export function createDraftSaver<T>({ save, onStatus, delayMs = 800, retryMs = 5
     /** Pick saving back up, e.g. after a failed submit. */
     resume() {
       stopped = false;
-      if (pending) schedule(0);
+      if (!conflicted && pending) schedule(0);
     },
   };
 }

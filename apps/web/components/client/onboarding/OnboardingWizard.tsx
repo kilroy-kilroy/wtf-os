@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CLIENT_ONBOARDING_STEPS, type OnboardingFormData } from '@/types/client';
 import type { OnboardingDraft } from '@/lib/client-onboarding/draft';
-import { createDraftSaver, type SaveStatus } from '@/lib/client-onboarding/draft-saver';
+import { DraftConflict, createDraftSaver, type SaveStatus } from '@/lib/client-onboarding/draft-saver';
 import { ORG_CHART_CATEGORY, PNL_CATEGORY } from '@/lib/client-onboarding/documents';
 import type { ExistingDoc } from '@/components/client/DocumentUploadSlot';
 import ProgressBar from './ProgressBar';
@@ -21,12 +21,13 @@ import ReviewStep from './steps/ReviewStep';
 
 interface OnboardingWizardProps {
   enrollmentId: string;
-  initialDraft: OnboardingDraft | null;
+  initialDraft: (OnboardingDraft & { snapshot?: string }) | null;
   initialDocuments: ExistingDoc[];
   autosave: boolean;
 }
 
 const SAVE_LABELS: Record<SaveStatus, string> = {
+  conflict: 'Saving stopped. This form changed elsewhere or was submitted. Keep this tab open and copy your edits before reopening the form.',
   idle: 'Your answers save automatically as you go.',
   saving: 'Saving…',
   saved: 'All changes saved. You can leave and come back anytime.',
@@ -43,11 +44,13 @@ export default function OnboardingWizard({ enrollmentId, initialDraft, initialDo
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const router = useRouter();
 
+  // Keep the writer and the loaded snapshot fixed for the life of this form.
+  const [writer] = useState(() => crypto.randomUUID());
   const [saver] = useState(() =>
     createDraftSaver<OnboardingDraft>({
       onStatus: setSaveStatus,
-      save: async (draft, { keepalive }) => {
-        const body = JSON.stringify({ enrollmentId, ...draft });
+      save: async (draft, { keepalive, seq }) => {
+        const body = JSON.stringify({ enrollmentId, ...draft, writer, seq, base: initialDraft?.snapshot ?? null });
         const response = await fetch('/api/client/onboarding/draft', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -55,6 +58,7 @@ export default function OnboardingWizard({ enrollmentId, initialDraft, initialDo
           // Browsers reject keepalive requests over 64KB.
           keepalive: keepalive && body.length < 60_000,
         });
+        if (response.status === 409) throw new DraftConflict();
         if (!response.ok) throw new Error(`Draft save failed (${response.status})`);
       },
     })
@@ -112,6 +116,10 @@ export default function OnboardingWizard({ enrollmentId, initialDraft, initialDo
   };
 
   const handleSubmit = async (finalData: OnboardingFormData) => {
+    if (saveStatus === 'conflict') {
+      alert(SAVE_LABELS.conflict);
+      return;
+    }
     setIsSubmitting(true);
     saver.stop();
     try {
@@ -187,7 +195,7 @@ export default function OnboardingWizard({ enrollmentId, initialDraft, initialDo
         {autosave && (
           <p
             role="status"
-            className={`mt-2 text-center text-xs ${saveStatus === 'error' ? 'text-[#FFDE59]' : 'text-[#666666]'}`}
+            className={`mt-2 text-center text-xs ${saveStatus === 'error' || saveStatus === 'conflict' ? 'text-[#FFDE59]' : 'text-[#666666]'}`}
           >
             {SAVE_LABELS[saveStatus]}
           </p>

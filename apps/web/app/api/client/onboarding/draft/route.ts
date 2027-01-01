@@ -29,7 +29,7 @@ async function resolveEnrollment(enrollmentId: unknown) {
 
   if (error) return { error: 'Could not load enrollment', status: 500 };
   if (!enrollment) return { error: 'Enrollment not found', status: 404 };
-  return { admin, enrollment };
+  return { admin, enrollment, userId: user.id };
 }
 
 export async function GET(request: NextRequest) {
@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
 
   const { data, error } = await resolved.admin
     .from('client_onboarding_drafts')
-    .select('data, current_step')
+    .select('data, current_step, snapshot')
     .eq('enrollment_id', resolved.enrollment.id)
     .maybeSingle();
 
@@ -64,7 +64,7 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.json({
-    draft: data ? sanitizeDraft(data.data, data.current_step) : null,
+    draft: data ? { ...sanitizeDraft(data.data, data.current_step), snapshot: data.snapshot } : null,
     autosave: true,
     documents: documents ?? [],
   });
@@ -80,21 +80,36 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Onboarding already submitted' }, { status: 409 });
   }
 
+  // An old tab has no ordering metadata. Never fall back to a blind write.
+  const { writer, seq, base } = body;
+  const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+  if (typeof writer !== 'string' || !uuid.test(writer) ||
+      !Number.isSafeInteger(seq) || seq < 1 ||
+      (base !== null && (typeof base !== 'string' || !uuid.test(base)))) {
+    return NextResponse.json({ error: 'Reopen the intake before saving' }, { status: 409 });
+  }
+
   const draft = sanitizeDraft(body.data, body.currentStep);
   if (JSON.stringify(draft.data).length > MAX_DRAFT_CHARS) {
     return NextResponse.json({ error: 'Draft is too large' }, { status: 413 });
   }
 
-  const { error } = await resolved.admin.from('client_onboarding_drafts').upsert({
-    enrollment_id: resolved.enrollment.id,
-    data: draft.data,
-    current_step: draft.currentStep,
-    updated_at: new Date().toISOString(),
+  const { data: result, error } = await resolved.admin.rpc('save_client_onboarding_draft', {
+    p_enrollment: resolved.enrollment.id,
+    p_user: resolved.userId,
+    p_data: draft.data,
+    p_step: draft.currentStep,
+    p_writer: writer,
+    p_seq: seq,
+    p_base: base,
   });
 
   if (error) {
-    console.error('Onboarding draft save error:', error);
+    console.error('Onboarding draft save error:', error.code);
     return NextResponse.json({ error: 'Could not save draft' }, { status: 500 });
   }
-  return NextResponse.json({ success: true });
+  if (result === 'stored' || result === 'duplicate' || result === 'older') {
+    return NextResponse.json({ success: true });
+  }
+  return NextResponse.json({ error: 'Draft changed or intake closed' }, { status: 409 });
 }

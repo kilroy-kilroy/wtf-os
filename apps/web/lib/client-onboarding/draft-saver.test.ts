@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDraftSaver, type SaveStatus } from './draft-saver';
+import { DraftConflict, createDraftSaver, type SaveStatus } from './draft-saver';
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
-function setup(save: (draft: string, opts: { keepalive: boolean }) => Promise<void> = async () => {}) {
+function setup(save: (draft: string, opts: { keepalive: boolean; seq: number }) => Promise<void> = async () => {}) {
   const spy = vi.fn(save);
   const statuses: SaveStatus[] = [];
   const saver = createDraftSaver<string>({ save: spy, onStatus: (s) => statuses.push(s), delayMs: 100, retryMs: 500 });
@@ -63,7 +63,7 @@ describe('createDraftSaver', () => {
     await vi.advanceTimersByTimeAsync(100);
     saver.update('b');
     void saver.flush();
-    expect(spy).toHaveBeenLastCalledWith('b', { keepalive: true });
+    expect(spy).toHaveBeenLastCalledWith('b', { keepalive: true, seq: 2 });
   });
 
   it('stays quiet while stopped and keeps unsaved work for resume', async () => {
@@ -76,5 +76,33 @@ describe('createDraftSaver', () => {
     saver.resume();
     await vi.advanceTimersByTimeAsync(0);
     expect(drafts()).toEqual(['a']);
+  });
+
+  it('keeps the same edit number across a flush and retry', async () => {
+    const { saver, spy } = setup(async () => { throw new Error('offline'); });
+    saver.update('first');
+    saver.update('second');
+    await saver.flush();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(spy.mock.calls.map(([, opts]) => opts.seq)).toEqual([2, 2, 2]);
+  });
+
+  it('a conflicting flush stops retries and a late success cannot clear it', async () => {
+    let finish = () => {};
+    const { saver, statuses, drafts } = setup(async (_, { keepalive }) => {
+      if (keepalive) throw new DraftConflict();
+      await new Promise<void>((resolve) => { finish = resolve; });
+    });
+    saver.update('first');
+    await vi.advanceTimersByTimeAsync(100);
+    saver.update('second');
+    await saver.flush();
+    finish();
+    saver.resume();
+    saver.update('third');
+    await vi.advanceTimersByTimeAsync(1000);
+    await saver.flush();
+    expect(statuses.at(-1)).toBe('conflict');
+    expect(drafts()).toEqual(['first', 'second']);
   });
 });
